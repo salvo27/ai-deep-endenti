@@ -355,6 +355,29 @@ describe('salvataggi di un altro mentre si modifica', () => {
     assert.equal(store.getItem(M.dinner).version, 3);
   });
 
+  // L'etichetta aziendale è un campo come gli altri: la segna uno, cambia l'importo l'altro, e restano entrambe.
+  const aziendale = () => byText(dialog(), 'label', 'Spesa aziendale').querySelector('input[type="checkbox"]');
+  for (const [who, mine, theirs] of [
+    ['Bruno la segna come aziendale', { amount: '70,00' }, { business: true }],
+    ['la segno io come aziendale', { business: true }, { amount: 6500 }],
+  ]) {
+    it(`se ${who} mentre l'altro cambia l'importo, si salvano tutte e due le modifiche`, async () => {
+      await visit(`#/spese/${G}?movimento=${M.dinner}`);
+      const saves = database(savedByBruno(M.dinner, theirs));
+      if (mine.amount) typeInto(dialog().querySelector('.exp-amount-input'), mine.amount);
+      if (mine.business) {
+        aziendale().checked = true;
+        aziendale().dispatchEvent(new window.Event('change'));
+      }
+      footerButton('Salva').click();
+      await flush(10);
+      assert.equal(document.querySelector('dialog'), null, 'nessuna domanda: non è un conflitto');
+      assert.deepEqual(saves.map((s) => s.baseVersion), [1, 2]);
+      assert.equal(saves[1].snapshot.data.business, true);
+      assert.equal(saves[1].snapshot.data.amount, mine.amount ? 7000 : 6500);
+    });
+  }
+
   it('se abbiamo cambiato lo stesso campo chiede quale versione tenere, e annullare lascia la finestra aperta', async () => {
     await visit(`#/spese/${G}?movimento=${M.dinner}`);
     const theirs = savedByBruno(M.dinner, { amount: 6500, note: 'Con il dolce' });
