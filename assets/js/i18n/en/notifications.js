@@ -1,4 +1,8 @@
 // Same entries as ../it/notifications.js, which is the reference: tests/unit/i18n.test.mjs checks it.
+
+// "All day" and "From 30 Nov" open a sentence in the agenda; here they follow the title.
+const lower = (text) => String(text).charAt(0).toLowerCase() + String(text).slice(1);
+
 export const notifications = {
   quote: (title) => `“${title}”`,
   untitled: 'untitled',
@@ -42,6 +46,14 @@ export const notifications = {
     competitors: 'a competitor analysis',
     deeptech: 'a deep tech sheet',
     note: 'a note',
+  },
+  event: {
+    on: (day, date, time) => `${day} ${date}, ${lower(time)}`,
+    over: (text) => lower(text),
+    created: (who, title, when, days) => (days ? `${who} scheduled ${title} ${when}` : `${who} scheduled ${title} on ${when}`),
+    moved: (who, title, when, days) => (days ? `${who} moved ${title}, now ${when}` : `${who} moved ${title} to ${when}`),
+    cancelled: (who, title) => `${who} cancelled ${title}`,
+    restored: (who, title) => `${who} restored ${title}`,
   },
   comment: (who, target) => `${who} commented on ${target}`,
   claudeAnswer: (who, target) => `${who} saved an answer from Claude on ${target}`,

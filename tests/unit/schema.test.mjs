@@ -1,8 +1,10 @@
-import { test } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOARD_KINDS,
   DEFAULT_CRITERIA,
+  EDITABLE_KINDS,
+  EXPENSE_KINDS,
   IDEA_CHILD_KINDS,
   INTERVIEW_SOURCES,
   KINDS,
@@ -17,10 +19,14 @@ import {
   isConversation,
   newSurveyToken,
   routeFor,
+  sanitizeField,
   sanitizeSnapshot,
   snapshotProblem,
   statusLabel,
+  TEAM_KINDS,
 } from '../../assets/js/schema.js';
+import { packWhen, sanitizeEvent } from '../../assets/js/agenda.js';
+import { diffSnapshots } from '../../assets/js/lib/diff.js';
 
 const IDEA = '11111111-1111-4111-8111-111111111111';
 const MEMBER = '22222222-2222-4222-8222-222222222222';
@@ -427,4 +433,152 @@ test('routeFor sends each kind to its page', () => {
 test('the default criteria are already valid', () => {
   const clean = sanitizeSnapshot('criteria', { data: { criteria: DEFAULT_CRITERIA } });
   assert.deepEqual(clean.data.criteria, DEFAULT_CRITERIA);
+});
+
+describe('eventi dell agenda come schede', () => {
+  const ME = '00000000-0000-4000-8000-00000000000a';
+  const OTHER = '00000000-0000-4000-8000-00000000000b';
+  const EVENT = 'e0000000-0000-4000-8000-000000000001';
+  const people = (count) => Array.from({ length: count }, (_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`);
+  const ctx = { memberName: (id) => ({ [ME]: 'Anna', [OTHER]: 'Bruno' })[id] || null };
+
+  it('un evento ha nome, icona del calendario, nessuno stato e i campi del database', () => {
+    const def = KINDS.event;
+    assert.deepEqual([def.label, def.plural, def.titleLabel, def.icon, def.statuses], ['Evento', 'Eventi', 'Nome dell\'evento', 'calendar', null]);
+    assert.deepEqual(def.fields.map((f) => [f.key, f.type]), [
+      ['date', 'date'],
+      ['start', 'time'],
+      ['end', 'time'],
+      ['end_date', 'date'],
+      ['participants', 'members'],
+      ['place', 'text'],
+      ['details', 'textarea'],
+    ]);
+    assert.deepEqual(def.fields.map((f) => f.label), ['Giorno', 'Inizio', 'Fine', 'Ultimo giorno', 'Partecipanti', 'Luogo', 'Dettagli']);
+    assert.ok(fieldOf('event', 'start').help && fieldOf('event', 'end_date').help && fieldOf('event', 'place').help);
+    assert.equal(def.needsIdea, undefined);
+    assert.equal(def.singleton, undefined);
+  });
+
+  it('un evento è una scheda che si modifica, non appartiene a un idea e non è una spesa', () => {
+    assert.ok(BOARD_KINDS.includes('event'));
+    assert.ok(EDITABLE_KINDS.includes('event'));
+    for (const list of [IDEA_CHILD_KINDS, TEAM_KINDS, EXPENSE_KINDS]) assert.equal(list.includes('event'), false);
+  });
+
+  it('sanitizeSnapshot pulisce i dati con sanitizeEvent e toglie stato e idea', () => {
+    const raw = {
+      title: '  Call\nfornitore  ',
+      status: 'presa',
+      idea_id: '11111111-1111-4111-8111-111111111111',
+      data: { date: '2026-12-10', start: 1080, end: 1140, end_date: '2026-12-11', participants: [ME, ME, 'x'], place: ' Aula 3 ', details: 'Portare il libro', extra: 1 },
+    };
+    const clean = sanitizeSnapshot('event', raw);
+    assert.deepEqual(clean, {
+      title: 'Call fornitore',
+      status: null,
+      idea_id: null,
+      data: { date: '2026-12-10', start: 1080, end: 1140, participants: [ME], place: 'Aula 3', details: 'Portare il libro' },
+    });
+    assert.deepEqual(clean.data, sanitizeEvent(raw.data));
+    assert.deepEqual(sanitizeSnapshot('event', {}), { title: '', status: null, idea_id: null, data: { participants: [] } });
+    assert.deepEqual(sanitizeSnapshot('event', { data: 'garbage' }), { title: '', status: null, idea_id: null, data: { participants: [] } });
+  });
+
+  for (const [value, expected] of [
+    [0, 0],
+    [1080, 1080],
+    [1440, 1440],
+    ['900', 900],
+    [-15, undefined],
+    [1455, undefined],
+    [1081, undefined],
+    [10.5, undefined],
+    ['', undefined],
+    [null, undefined],
+  ]) {
+    it(`un campo orario con ${JSON.stringify(value)} vale ${expected}`, () => {
+      assert.equal(sanitizeField({ key: 'start', type: 'time' }, value), expected);
+    });
+  }
+
+  for (const [name, snapshot, expected] of [
+    ['senza nome', { title: '', data: { date: '2026-12-10', participants: [ME] } }, 'Manca il campo "Nome dell\'evento".'],
+    ['senza giorno', { title: 'Call', data: { participants: [ME] } }, 'Scegli il giorno dell\'evento.'],
+    ['senza partecipanti', { title: 'Call', data: { date: '2026-12-10', participants: [] } }, 'Scegli almeno una persona che partecipa.'],
+    ['con 31 partecipanti', { title: 'Call', data: { date: '2026-12-10', participants: people(31) } }, 'Al massimo 30 partecipanti.'],
+    ['con 30 partecipanti', { title: 'Call', data: { date: '2026-12-10', participants: people(30) } }, null],
+    ['completo', { title: 'Call', data: { date: '2026-12-10', participants: [ME] } }, null],
+  ]) {
+    it(`un evento ${name}: ${expected ?? 'nessun problema'}`, () => {
+      assert.equal(snapshotProblem('event', { status: null, idea_id: null, ...snapshot }), expected);
+    });
+  }
+
+  for (const [path, expected] of [
+    ['title', 'Nome dell\'evento'],
+    ['data.when', 'Quando'],
+    ['data.date', 'Giorno'],
+    ['data.start', 'Inizio'],
+    ['data.end', 'Fine'],
+    ['data.end_date', 'Ultimo giorno'],
+    ['data.participants', 'Partecipanti'],
+    ['data.place', 'Luogo'],
+    ['data.details', 'Dettagli'],
+  ]) {
+    it(`nello storico di un evento ${path} si legge «${expected}»`, () => {
+      assert.equal(describePath('event', path), expected);
+    });
+  }
+
+  for (const [path, value, expected, context = ctx] of [
+    ['data.when', '2026-12-10|1080|1140|', '10 dic 2026, 18:00-19:00'],
+    ['data.when', '2026-12-10|||', '10 dic 2026, tutto il giorno'],
+    ['data.when', '2026-12-08|||2026-12-11', 'dall\'8 dic 2026 all\'11 dic 2026'],
+    ['data.date', '2026-12-10', '10 dic 2026'],
+    ['data.end_date', '2027-01-01', '1 gen 2027'],
+    ['data.date', 'garbage', 'garbage'],
+    ['data.start', 1080, '18:00'],
+    ['data.start', 0, '00:00'],
+    ['data.end', 1440, '24:00'],
+    ['data.end', 'garbage', 'garbage'],
+    ['data.place', 'Aula 3', 'Aula 3'],
+    ['data.details', 'Riga 1\nRiga 2', 'Riga 1\nRiga 2'],
+  ]) {
+    it(`nello storico di un evento ${path} = ${JSON.stringify(value)} si mostra «${expected}»`, () => {
+      assert.equal(formatValue('event', path, value, context), expected);
+    });
+  }
+
+  it('i partecipanti si mostrano per nome, o come membro se non si trova', () => {
+    assert.deepEqual(formatValue('event', 'data.participants', [ME, OTHER], ctx), ['Anna', 'Bruno']);
+    assert.deepEqual(formatValue('event', 'data.participants', [ME, '00000000-0000-4000-8000-0000000000ff'], ctx), ['Anna', 'Membro']);
+    assert.deepEqual(formatValue('event', 'data.participants', [ME]), ['Membro']);
+  });
+
+  it('ogni percorso di una differenza tra due versioni ha un etichetta e un valore leggibile', () => {
+    const before = sanitizeSnapshot('event', { title: 'Call', data: { date: '2026-12-10', start: 1080, end: 1140, participants: [ME] } });
+    const after = sanitizeSnapshot('event', { title: 'Call fornitore', data: { date: '2026-12-11', end_date: '2026-12-12', participants: [ME, OTHER], place: 'Aula 3', details: 'x' } });
+    const changes = diffSnapshots(before, after);
+    assert.ok(changes.length >= 6, `differenze: ${changes.length}`);
+    for (const change of changes) {
+      const label = describePath('event', change.path, ctx);
+      assert.ok(label && !label.startsWith('data.'), change.path);
+      for (const value of [change.before, change.after]) {
+        const shown = formatValue('event', change.path, value, ctx);
+        if (value !== undefined) assert.notEqual(shown, '', `${change.path} ${JSON.stringify(value)}`);
+        assert.doesNotMatch(JSON.stringify(shown), /^"?\d+"?$/, `${change.path}: un orario si legge come orario`);
+      }
+    }
+    const packed = diffSnapshots(packWhen(before), packWhen(after)).find((change) => change.path === 'data.when');
+    assert.equal(describePath('event', packed.path), 'Quando');
+    assert.deepEqual([formatValue('event', packed.path, packed.before), formatValue('event', packed.path, packed.after)], [
+      '10 dic 2026, 18:00-19:00',
+      'dall\'11 dic 2026 al 12 dic 2026',
+    ]);
+  });
+
+  it('un evento si apre nella pagina degli elementi', () => {
+    assert.equal(routeFor({ kind: 'event', id: EVENT, data: { date: '2026-12-10' } }), `#/elemento/${EVENT}`);
+  });
 });

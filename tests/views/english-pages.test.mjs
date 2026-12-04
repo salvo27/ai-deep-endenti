@@ -42,6 +42,9 @@ const ID = {
   draft: 'eeeeeeee-0000-4000-8000-000000000002',
   teamcanvas: 'dddddddd-1111-4000-8000-000000000001',
   equity: 'dddddddd-1111-4000-8000-000000000002',
+  event: 'dddddddd-2222-4000-8000-000000000001',
+  exam: 'dddddddd-2222-4000-8000-000000000002',
+  fair: 'dddddddd-2222-4000-8000-000000000003',
   photo: 'dddddddd-1111-4000-8000-000000000003',
   myScore: 'dddddddd-1111-4000-8000-000000000004',
   group: 'ffffffff-0000-4000-8000-000000000001',
@@ -248,6 +251,10 @@ function englishItems() {
     timesheet(2, ME, 0, { entries: [row('a1', 'lun', 9, 11, 'clienti', 'Call with the clinic'), row('a2', 'mar', 14, 16, 'numeri')] }),
     timesheet(3, OTHER, -1, { pledge: 360, entries: [row('b1', 'mar', 10, 13, 'clienti', 'Calls to three companies'), row('b2', 'ven', 15, 19, 'altro')] }),
     timesheet(4, OTHER, 0, { pledge: 0, entries: [] }),
+    // Events of the next days: one of the team, one person's exam, a fair over three days.
+    item({ id: ID.event, kind: 'event', title: 'Meeting with the mentor', data: { date: dayOf(-1), start: 1080, end: 1140, participants: [ME, OTHER], place: 'https://meet.example.com/north', details: 'Bring the questions for the pilot' } }),
+    item({ id: ID.exam, kind: 'event', title: 'Calculus exam', created_by: OTHER, data: { date: dayOf(-2), start: 540, end: 720, participants: [OTHER], place: 'Room 3' } }),
+    item({ id: ID.fair, kind: 'event', title: 'Trade fair', data: { date: dayOf(-3), end_date: dayOf(-5), participants: [ME, ADVISOR] } }),
   ];
 }
 
@@ -473,6 +480,10 @@ const PAGES = [
   ['market estimate', `#/elemento/${ID.market}`, 'All the wards in Europe'],
   ['competitor analysis', `#/elemento/${ID.competitors}`, 'Acme Rota'],
   ['note', `#/elemento/${ID.note}`, 'Ask about the budget'],
+  ['team event', `#/elemento/${ID.event}`, 'Meeting with the mentor'],
+  ['one person event', `#/elemento/${ID.exam}`, 'Room 3'],
+  ['event of more days', `#/elemento/${ID.fair}`, 'Trade fair'],
+  ['event comments', `#/elemento/${ID.event}/commenti`, 'Good work'],
   ['item comments', `#/elemento/${ID.interview}/commenti`, 'Critique: the success criterion is missing.'],
   ['survey comments', `#/elemento/${ID.survey}/commenti`, 'Good work'],
   ['item that does not exist', '#/elemento/cccccccc-0000-4000-8000-0000000000ff', 'not found'],
@@ -492,12 +503,12 @@ const PAGES = [
   ['chat list', '#/chat', 'Grants'],
   ['general chat', `#/chat/${ID.general}`, 'Hello team, the pilot starts on Monday.'],
   ['chat of an idea', `#/chat/${ID.topic}`, 'Grants'],
-  ...['idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note', 'teamcanvas', 'equity'].map((kind) => [
+  ...['idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note', 'event', 'teamcanvas', 'equity'].map((kind) => [
     `new ${kind}`,
     `#/nuovo/${kind}?idea=${ID.idea}`,
     null,
   ]),
-  ...['idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note', 'teamcanvas', 'equity'].map((kind) => [
+  ...['idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note', 'event', 'teamcanvas', 'equity'].map((kind) => [
     `edit ${kind}`,
     `#/modifica/${ID[kind]}`,
     null,
@@ -510,6 +521,8 @@ const PAGES = [
   ['generator', '#/generatore', 'Spot spoiled fruit'],
   ['team canvas', '#/squadra', 'A pilot by spring'],
   ['equity split', '#/squadra/quote', 'Original idea'],
+  ['agenda', '#/squadra/agenda', 'Meeting with the mentor'],
+  ['my agenda', '#/squadra/agenda?vista=miei', 'Trade fair'],
   ['team availability', '#/squadra/disponibilita', 'Carla'],
   ['my availability', '#/squadra/disponibilita?vista=miei', 'Save my busy hours'],
   ['team hours', '#/squadra/ore', 'Ben'],
@@ -545,6 +558,8 @@ const PAGES = [
   ['idea as an advisor', idea(), 'Shift planner', asAdvisor],
   ['expense group as an advisor', group(), 'Startup costs', asAdvisor],
   ['survey as an advisor', survey(), 'What is your job?', asAdvisor],
+  ['agenda as an advisor', '#/squadra/agenda', 'Calculus exam', asAdvisor],
+  ['event as an advisor', `#/elemento/${ID.event}`, 'Meeting with the mentor', asAdvisor],
   ['empty dashboard', '#/', 'Hello, Alice', emptyProject],
   ['empty ideas board', '#/idee', null, emptyProject],
   ['empty ideas table', '#/idee?vista=tabella', null, emptyProject],
@@ -560,6 +575,8 @@ const PAGES = [
   ['empty generator', '#/generatore', null, emptyProject],
   ['empty team canvas', '#/squadra', null, emptyProject],
   ['empty equity split', '#/squadra/quote', null, emptyProject],
+  ['empty agenda', '#/squadra/agenda', null, emptyProject],
+  ['empty own agenda', '#/squadra/agenda?vista=miei', null, emptyProject],
   ['empty availability', '#/squadra/disponibilita', null, emptyProject],
   ['empty own availability', '#/squadra/disponibilita?vista=miei', null, emptyProject],
   ['empty hours', '#/squadra/ore', null, emptyProject],

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAY_KEYS,
@@ -44,7 +44,8 @@ import {
   snapshotProblem,
 } from '../../assets/js/schema.js';
 import { diffSnapshots } from '../../assets/js/lib/diff.js';
-import { ADVISOR, ME, OTHER } from '../setup/fixtures.mjs';
+import { eventBusy } from '../../assets/js/agenda.js';
+import { ADVISOR, ME, OTHER, eventItems, item } from '../setup/fixtures.mjs';
 
 const IDEA = '11111111-1111-4111-8111-111111111111';
 const ITEM = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -465,6 +466,92 @@ test('teamGrid ignores stored hours outside the grid and the days after until', 
   const empty = teamGrid([], NEXT, BEFORE_NEXT);
   assert.equal(empty.flat().length, 7 * HOURS.length);
   assert.ok(empty.flat().every((cell) => !cell.free.length && !cell.busy.length && !cell.unknown.length));
+});
+
+// Events of the shared agenda: whoever takes part is busy at those hours, whatever their busy hours say.
+describe('eventi nella griglia della squadra', () => {
+  const event = (id, title, data) => item({ id, kind: 'event', title, data });
+  const CALL = 'e2000000-0000-4000-8000-000000000001';
+  const EXAM = 'e2000000-0000-4000-8000-000000000002';
+  const FAIR = 'e2000000-0000-4000-8000-000000000003';
+  // Monday 9:30-11:00 for ME and ADVISOR, Monday 10:00-10:45 for ME, all day Wednesday for OTHER.
+  const events = () => [
+    event(CALL, 'Call fornitore', { date: NEXT, start: 570, end: 660, participants: [ME, ADVISOR] }),
+    event(EXAM, 'Esame', { date: NEXT, start: 600, end: 645, participants: [ME] }),
+    event(FAIR, 'Fiera', { date: addDays(NEXT, 2), participants: [OTHER] }),
+  ];
+  const keys = (value) => (Array.isArray(value) ? value.flatMap(keys) : value && typeof value === 'object' ? [...Object.keys(value), ...Object.values(value).flatMap(keys)] : []);
+
+  it('senza eventi la griglia è identica a quella di prima, senza chiavi nuove', () => {
+    const before = teamGrid(trio(), NEXT, BEFORE_NEXT);
+    assert.deepEqual(teamGrid(trio(), NEXT, BEFORE_NEXT, undefined), before);
+    assert.deepEqual(before[0][0], { day: 'lun', date: NEXT, hour: 8, past: false, free: [ME, OTHER], busy: [], unknown: [ADVISOR] });
+    assert.equal(keys(before).includes('inEvent'), false);
+    assert.deepEqual(bestSlots(teamGrid(trio(), NEXT, BEFORE_NEXT, undefined)), bestSlots(before));
+  });
+
+  it('con gli eventi ogni casella ha l elenco di chi è in un evento, vuoto se nessuno', () => {
+    const grid = teamGrid(trio(), NEXT, BEFORE_NEXT, eventBusy([], NEXT));
+    assert.ok(grid.flat().every((cell) => Array.isArray(cell.inEvent) && cell.inEvent.length === 0));
+    const plain = teamGrid(trio(), NEXT, BEFORE_NEXT);
+    assert.deepEqual(grid.flat().map(({ inEvent, ...cell }) => cell), plain.flat(), 'il resto della casella non cambia');
+  });
+
+  it('chi è in un evento è impegnato, anche se era libero o non si sapeva', () => {
+    // ME is busy at 9 and 10 on Monday, OTHER at 10 and 11, ADVISOR never marked anything.
+    const grid = teamGrid(trio(), NEXT, BEFORE_NEXT, eventBusy(events(), NEXT));
+    const [h8, h9, h10, h11] = grid[0];
+    assert.deepEqual([h8.free, h8.busy, h8.unknown, h8.inEvent], [[ME, OTHER], [], [ADVISOR], []]);
+    assert.deepEqual([h9.free, h9.busy, h9.unknown], [[OTHER], [ME, ADVISOR], []], 'l advisor senza impegni segnati è nell evento');
+    assert.deepEqual(h9.inEvent, [
+      { person: ME, events: [{ id: CALL, title: 'Call fornitore' }] },
+      { person: ADVISOR, events: [{ id: CALL, title: 'Call fornitore' }] },
+    ]);
+    assert.deepEqual([h10.free, h10.busy, h10.unknown], [[], [ME, OTHER, ADVISOR], []], 'già impegnato e in un evento conta una volta');
+    assert.deepEqual(h10.inEvent, [
+      { person: ME, events: [{ id: CALL, title: 'Call fornitore' }, { id: EXAM, title: 'Esame' }] },
+      { person: ADVISOR, events: [{ id: CALL, title: 'Call fornitore' }] },
+    ]);
+    assert.deepEqual([h11.free, h11.busy, h11.unknown, h11.inEvent], [[ME], [OTHER], [ADVISOR], []], 'l evento finisce alle 11');
+    assert.ok(grid[2].every((cell) => cell.busy.includes(OTHER) && !cell.free.includes(OTHER) && cell.inEvent.length === 1), 'tutto il giorno');
+    assert.ok(grid.flat().every((cell) => cell.free.length + cell.busy.length + cell.unknown.length === 3));
+  });
+
+  it('gli eventi di chi non è tra le persone scelte non contano', () => {
+    const grid = teamGrid([{ id: OTHER, data: { busy: {} } }], NEXT, BEFORE_NEXT, eventBusy(events(), NEXT));
+    assert.deepEqual([grid[0][1].free, grid[0][1].busy, grid[0][1].inEvent], [[OTHER], [], []]);
+    assert.deepEqual([grid[2][0].free, grid[2][0].busy, grid[2][0].inEvent.map((e) => e.person)], [[], [OTHER], [OTHER]]);
+  });
+
+  it('le caselle già passate segnano comunque chi è in un evento', () => {
+    const grid = teamGrid(trio(), NEXT, at(NEXT, 12), eventBusy(events(), NEXT));
+    assert.equal(grid[0][1].past, true);
+    assert.deepEqual(grid[0][1].inEvent.map((e) => e.person), [ME, ADVISOR]);
+  });
+
+  it('gli orari migliori saltano le ore in cui qualcuno è in un evento', () => {
+    const free = [
+      { id: ME, data: { busy: busyExcept({ lun: [8, 9, 10, 11, 12] }) } },
+      { id: OTHER, data: { busy: busyExcept({ lun: [8, 9, 10, 11, 12] }) } },
+    ];
+    assert.deepEqual(bestSlots(teamGrid(free, NEXT, BEFORE_NEXT)).map((s) => [s.day, s.start, s.end]), [['lun', 8, 13]]);
+    const slots = bestSlots(teamGrid(free, NEXT, BEFORE_NEXT, eventBusy(events(), NEXT)), 10);
+    assert.deepEqual(slots.map((s) => [s.day, s.start, s.end, s.free, s.busy]), [
+      ['lun', 8, 9, [ME, OTHER], []],
+      ['lun', 11, 13, [ME, OTHER], []],
+    ]);
+    assert.ok(slots.every((slot) => !('inEvent' in slot)), 'le fasce non cambiano forma');
+  });
+
+  it('gli eventi di prova impegnano le persone di prova nella loro settimana', () => {
+    const monday = CURRENT;
+    const people = [ME, OTHER, ADVISOR].map((id) => ({ id, data: { busy: {} } }));
+    const grid = teamGrid(people, monday, at(addDays(monday, -1), 12), eventBusy(eventItems({ monday }), monday));
+    assert.deepEqual(grid[2][10].inEvent.map((e) => e.person), [ME, OTHER], 'mercoledì alle 18');
+    assert.deepEqual(grid[3][1].busy, [OTHER], 'giovedì alle 9');
+    assert.deepEqual(grid[4][0].busy, [ME, ADVISOR], 'venerdì tutto il giorno');
+    assert.deepEqual(grid[1].flatMap((cell) => cell.busy), [], 'martedì nessuno');
+  });
 });
 
 test('bestSlots merges consecutive hours only while the same people are free', () => {

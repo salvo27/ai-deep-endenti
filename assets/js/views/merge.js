@@ -4,8 +4,13 @@ import { tx } from '../i18n/index.js';
 import { describePath, fieldOf, formatValue } from '../schema.js';
 import { photoView } from './components.js';
 import { labelContext, memberName, saveSnapshot, state, statusError } from '../store.js';
+import { packWhen, unpackWhen } from '../agenda.js';
 
 const MAX_ATTEMPTS = 4;
+const same = (snapshot) => snapshot;
+// Day, times and last day of an event merge as one block, "When": two people moving it at once is one conflict, and a
+// day from one with the times of the other never makes an event that nobody chose.
+const PACKING = { event: [packWhen, unpackWhen] };
 
 function renderValue(kind, path, value, base) {
   if (value === undefined || value === null || value === '') return h('span', { class: 'muted' }, tx.editor.merge.empty);
@@ -65,13 +70,14 @@ export async function saveWithMerge(item, base, mine, message, { resolveConflict
   let target = item;
   let baseSnapshot = base;
   let current = mine;
+  const [pack, unpack] = PACKING[item.kind] || [same, same];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const result = await saveSnapshot(target, current, message);
     if (result.status === 'ok') return { item: result.item, merged: attempt > 0 };
     if (result.status !== 'conflict' || !result.item) throw statusError(result.status);
 
     const theirs = result.item;
-    const merged = merge3(baseSnapshot, result.snapshot, snapshotOf(theirs));
+    const merged = merge3(pack(baseSnapshot), pack(result.snapshot), pack(snapshotOf(theirs)));
     let next = merged.value;
     if (merged.conflicts.length) {
       // Salvato da me su un altro dispositivo: niente nome, sembrerebbe un'altra persona.
@@ -84,7 +90,7 @@ export async function saveWithMerge(item, base, mine, message, { resolveConflict
     }
     target = theirs;
     baseSnapshot = snapshotOf(theirs);
-    current = next;
+    current = unpack(next);
   }
   throw statusError('conflict');
 }

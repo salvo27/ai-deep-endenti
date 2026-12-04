@@ -1,5 +1,6 @@
 // All the texts in English, by area, with the same entries as the Italian ones.
 import { ai } from './ai.js';
+import { agenda } from './agenda.js';
 import { analysis } from './analysis.js';
 import { auth } from './auth.js';
 import { availability } from './availability.js';
@@ -36,4 +37,4 @@ import { team } from './team.js';
 import { timesheet } from './timesheet.js';
 import { trash } from './trash.js';
 
-export const en = Object.freeze({ ai, analysis, auth, availability, boards, chat, common, concepts, contacts, dashboard, editor, errors, examples, expenses, exporting, generator, guide, history, idea, ideas, lists, mentions, notes, notifications, profile, projects, roadmap, scoring, serverErrors, shell, squad, surveyEditor, surveys, team, timesheet, trash });
+export const en = Object.freeze({ agenda, ai, analysis, auth, availability, boards, chat, common, concepts, contacts, dashboard, editor, errors, examples, expenses, exporting, generator, guide, history, idea, ideas, lists, mentions, notes, notifications, profile, projects, roadmap, scoring, serverErrors, shell, squad, surveyEditor, surveys, team, timesheet, trash });

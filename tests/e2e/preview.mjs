@@ -7,7 +7,7 @@ import { notFoundView, registerRoutes } from '../../assets/js/app.js';
 import { startRouter } from '../../assets/js/router.js';
 import { surveyTemplate } from '../../assets/js/survey-template.js';
 import { addDays, thisMonday } from '../../assets/js/availability.js';
-import { ADVISOR, IDS, ME, OTHER, PROJECT, boardItems, item, members, revision } from '../setup/fixtures.mjs';
+import { ADVISOR, IDS, ME, OTHER, PROJECT, boardItems, eventItems, item, members, revision } from '../setup/fixtures.mjs';
 
 const extraIdeas = [
   ['Idea gamma con un titolo piuttosto lungo per vedere come va a capo', 'esplorazione'],
@@ -114,7 +114,24 @@ const timesheets = [
   timesheet(12, ADVISOR, -1, { pledge: 120, entries: [row('c1', 'mer', 17, 18, 'altro', 'Revisione del pitch')] }),
 ];
 
-[...boardItems(), ...extraIdeas, ...surveys, ...expenses, ...availabilities, ...timesheets].forEach((i) => store.applyItem(i));
+// Agenda events: tomorrow a long team event with a long web address and a single person's exam, the day after an
+// all-day deadline, and next week the events of fixtures.mjs (a team call, an exam, a fair over three days).
+const event = (n, title, data, over) => item({ id: `e0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, kind: 'event', title, data, ...over });
+const events = [
+  event(10, 'Presentazione al comitato del bando regionale, con un titolo piuttosto lungo per vedere come va a capo', {
+    date: day(-1),
+    start: 870,
+    end: 1020,
+    participants: [ME, OTHER, ADVISOR],
+    place: 'https://meet.example.com/un-indirizzo-molto-lungo-per-vedere-se-esce-dallo-schermo-del-telefono?codice=1234567890',
+    details: 'Portare la demo e le risposte alle domande della volta scorsa.',
+  }),
+  event(11, 'Esame di Statistica', { date: day(-1), start: 540, end: 660, participants: [OTHER], place: 'Aula Magna, edificio centrale, secondo piano' }, { created_by: OTHER, updated_by: OTHER }),
+  event(12, 'Consegna del bando', { date: day(-2), participants: [ME] }),
+  ...eventItems({ monday: addDays(monday, 7) }),
+];
+
+[...boardItems(), ...extraIdeas, ...surveys, ...expenses, ...availabilities, ...timesheets, ...events].forEach((i) => store.applyItem(i));
 store.state.commentCounts = new Map([[IDS.idea, 2]]);
 
 const history = [

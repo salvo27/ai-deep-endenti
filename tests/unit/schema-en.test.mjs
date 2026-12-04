@@ -111,6 +111,7 @@ describe('schede in inglese', () => {
     ['generator', 'Generator', 'Generator', 'Title'],
     ['expensegroup', 'Expense group', 'Expenses', 'Group name'],
     ['expense', 'Transaction', 'Transactions', 'Description'],
+    ['event', 'Event', 'Events', 'Event name'],
   ]) {
     it(`${kind} si chiama ${label}, al plurale ${plural}`, () => {
       assert.deepEqual([KINDS[kind].label, KINDS[kind].plural, KINDS[kind].titleLabel], [label, plural, titleLabel]);
@@ -366,6 +367,10 @@ describe('controlli prima del salvataggio in inglese', () => {
     ['scoresnap', { title: '', idea_id: null, data: {} }, 'Give the snapshot a name.'],
     ['interview', { title: 'I', idea_id: null, data: {} }, null],
     ['score', { title: '', idea_id: null, data: {} }, null],
+    ['event', { title: '', idea_id: null, data: { date: '2026-12-10', participants: [MEMBER] } }, 'Fill in "Event name".'],
+    ['event', { title: 'Supplier call', idea_id: null, data: { participants: [MEMBER] } }, 'Choose the day of the event.'],
+    ['event', { title: 'Supplier call', idea_id: null, data: { date: '2026-12-10', participants: [] } }, 'Choose at least one participant.'],
+    ['event', { title: 'Supplier call', idea_id: null, data: { date: '2026-12-10', participants: [MEMBER] } }, null],
   ]) {
     it(`${kind} ${JSON.stringify(snapshot.title)}: ${expected ?? 'nessun problema'}`, () => {
       assert.equal(snapshotProblem(kind, snapshot), expected);
@@ -460,6 +465,15 @@ describe('storico in inglese', () => {
     ['timesheet', 'data.entries#a1.note', 'Row › what'],
     ['timesheet', 'data.entries#a1.xyz', 'Row › row'],
     ['market', 'data.unknown', 'unknown'],
+    ['event', 'title', 'Event name'],
+    ['event', 'data.when', 'When'],
+    ['event', 'data.date', 'Day'],
+    ['event', 'data.start', 'Start'],
+    ['event', 'data.end', 'End'],
+    ['event', 'data.end_date', 'Last day'],
+    ['event', 'data.participants', 'Participants'],
+    ['event', 'data.place', 'Place'],
+    ['event', 'data.details', 'Details'],
   ]) {
     it(`${kind} ${path} si legge «${expected}»`, () => {
       assert.equal(describePath(kind, path, ctx), expected);
@@ -531,6 +545,13 @@ describe('valori dello storico in inglese', () => {
     ['timesheet', 'data.entries#a1.start', 900, clockText(900)],
     ['timesheet', 'data.entries#a1.area', 'clienti', areaLabel('clienti')],
     ['timesheet', 'data.entries#a1.day', 'ven', dayName('ven')],
+    ['event', 'data.when', '2026-12-10|1080|1140|', '10 Dec 2026, 18:00-19:00'],
+    ['event', 'data.when', '2026-12-10|||', '10 Dec 2026, all day'],
+    ['event', 'data.when', '2026-12-08|||2026-12-11', 'from 8 Dec 2026 to 11 Dec 2026'],
+    ['event', 'data.date', '2026-12-10', '10 Dec 2026'],
+    ['event', 'data.end_date', '2027-01-01', '1 Jan 2027'],
+    ['event', 'data.start', 1080, '18:00'],
+    ['event', 'data.end', 1440, '24:00'],
   ]) {
     it(`${kind} ${path} = ${JSON.stringify(value)} si mostra «${expected}»`, () => {
       assert.equal(formatValue(kind, path, value, context), expected);
@@ -540,6 +561,7 @@ describe('valori dello storico in inglese', () => {
   it('gli elenchi si mostrano uno per uno', () => {
     assert.deepEqual(formatValue('decision', 'data.ideas', [IDEA, MEMBER], ctx), ['Smart scheduling', 'Idea']);
     assert.deepEqual(formatValue('decision', 'data.decided_by', [MEMBER, IDEA], ctx), ['Bruno', 'Member']);
+    assert.deepEqual(formatValue('event', 'data.participants', [MEMBER, IDEA], ctx), ['Bruno', 'Member']);
     assert.deepEqual(formatValue('criteria', 'data.criteria', [{ key: 'm', label: 'Market size' }]), ['Market size']);
     assert.deepEqual(formatValue('canvas', 'data.validated', { problem: true, uvp: true }), ['Problem', 'Unique value proposition']);
     assert.deepEqual(formatValue('availability', 'data.weeks.#order', '2026-11-09,garbage'), [`week of ${shortDate('2026-11-09')}`, 'week of garbage']);

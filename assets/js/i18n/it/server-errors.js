@@ -36,6 +36,9 @@ export const serverErrors = {
   timesheet_overlap: 'Due righe dello stesso giorno si accavallano.',
   timesheet_future_week: 'Non si possono segnare ore in una settimana che deve ancora venire.',
   timesheet_future_day: 'Non si possono segnare ore in un giorno che deve ancora venire.',
+  // Agenda.
+  invalid_event: 'Evento non valido.',
+  event_participant_not_member: 'Si possono aggiungere a un evento solo persone del progetto.',
   // Chat.
   chat_idea_not_found: 'La chat si può collegare solo a un\'idea.',
   chat_archived: 'Questa chat è archiviata.',

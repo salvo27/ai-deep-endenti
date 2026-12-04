@@ -31,6 +31,8 @@ export function addDays(key, days) {
 }
 
 export const weekdayIndex = (key) => (new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7;
+// The name of the weekday of an ISO day, from the texts.
+export const weekdayName = (key) => dayName(DAY_KEYS[weekdayIndex(key)]);
 export const mondayOf = (key) => addDays(key, -weekdayIndex(key));
 export const isMonday = (key) => isIsoDate(key) && weekdayIndex(key) === 0;
 export const thisMonday = (now = new Date()) => mondayOf(dayKey(now));
@@ -42,7 +44,7 @@ export function weekLabel(monday) {
 }
 
 export function slotLabel(date, start, end) {
-  return tx.availability.slot(dayName(DAY_KEYS[weekdayIndex(date)]), shortDate(date), start, end);
+  return tx.availability.slot(weekdayName(date), shortDate(date), start, end);
 }
 
 // Per i lettori di schermo: «9-10» si leggerebbe male.
@@ -124,15 +126,23 @@ function slotStart(date, hour) {
 }
 
 // people: [{ id, data }], con data null per chi non ha compilato.
-export function teamGrid(people, monday, now = new Date()) {
+// eventBusy (optional) is the Map of agenda.js eventBusy() for the same week: with it every cell lists in inEvent who is
+// in an event at that hour, and those people count as busy whatever their busy hours say. Without it the cells are as
+// they always were, with no inEvent.
+export function teamGrid(people, monday, now = new Date(), eventBusy) {
   const weeks = people.map((person) => ({ id: person.id, days: personWeek(person.data, monday) }));
   return DAY_KEYS.map((day, i) => {
     const date = addDays(monday, i);
     return HOURS.map((hour) => {
       const cell = { day, date, hour, past: slotStart(date, hour) < now, free: [], busy: [], unknown: [] };
+      if (eventBusy) cell.inEvent = [];
       for (const person of weeks) {
         const today = person.days[i];
-        if (!today.known) cell.unknown.push(person.id);
+        const events = eventBusy?.get(person.id)?.[i]?.get(hour);
+        if (events?.length) {
+          cell.busy.push(person.id);
+          cell.inEvent.push({ person: person.id, events: events.map(({ id, title }) => ({ id, title })) });
+        } else if (!today.known) cell.unknown.push(person.id);
         else if (today.busy.has(hour)) cell.busy.push(person.id);
         else cell.free.push(person.id);
       }

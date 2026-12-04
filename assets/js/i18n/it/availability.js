@@ -53,6 +53,13 @@ export const availability = {
     tapHour: 'Tocca un\'ora per vedere chi è libero.',
     free: 'Liberi',
     busyPeople: 'Impegnati',
+    // Who is in an event of the Agenda at that hour, with the titles: «In evento: Anna («Call fornitore»), Luca («Esame»)».
+    inEvent: 'In evento',
+    eventTitle: (title) => `«${title}»`,
+    eventPerson: (name, titles) => `${name} (${titles})`,
+    // A new event of the Agenda at that time, for admins and members.
+    schedule: 'Fissa qui',
+    scheduleAt: (slot) => `Fissa qui: ${slot}`,
     unknown: 'Non si sa',
     legend: 'Nelle caselle: quanti sono liberi su quanti hanno segnato i loro impegni.',
     nobodyFree: 'Nessuno libero',
@@ -71,6 +78,8 @@ export const availability = {
   mine: {
     intro: 'Tocca o trascina sulle ore in cui sei impegnato: lezioni, lavoro, allenamenti. Non serve dire cosa fai.',
     touchHint: 'Per scorrere la pagina, trascina sulla colonna delle ore.',
+    agendaHint: 'Qui le ore restano senza nome. Un evento con un titolo, che vede tutto il progetto, va nell\'Agenda.',
+    agendaLink: 'Vai all\'Agenda',
     scopeLabel: 'Cosa modifichi',
     base: 'Orario tipo',
     week: 'Una settimana precisa',

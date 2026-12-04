@@ -5615,6 +5615,96 @@ button.chat-quote {
   }
 }
 
+/* Agenda: the events of the next days, grouped by day; a team event is a card, one person's event a lighter row */
+
+.ag-zone {
+  margin: 0;
+  color: var(--muted);
+}
+
+.ag-days {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.ag-day h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.ag-list,
+.ag-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ag-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ag-event {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-when {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ag-team {
+  display: grid;
+  gap: 0.4rem;
+  border-left: 3px solid var(--primary);
+}
+
+.ag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+}
+
+.ag-team .ag-when {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ag-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  font-size: 0.9rem;
+}
+
+.ag-single {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+  padding: 0.3rem 0 0.3rem 0.75rem;
+  border-left: 3px solid var(--border);
+}
+
+.ag-avatar {
+  display: inline-flex;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+
+.ag-who {
+  color: var(--muted);
+}
+
+.ag-place {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 /* Disponibilità: chi segna i suoi impegni e gli orari liberi in comune */
 
 .av-scope,
@@ -5828,6 +5918,26 @@ button.chat-quote {
 
 .av-detail p {
   margin: 0.15rem 0;
+}
+
+/* "Fissa qui" on a best time and in the hour detail: on the right of the best time when there is room */
+.av-schedule {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.av-best li .av-schedule {
+  margin-left: auto;
+}
+
+/* "In evento: Anna («Call fornitore»)" in the hour detail */
+.av-in-event strong {
+  color: var(--primary);
+}
+
+/* The line of "I miei impegni" pointing to the Agenda */
+.av-agenda-hint {
+  margin-top: -0.25rem;
 }
 
 .av-people {

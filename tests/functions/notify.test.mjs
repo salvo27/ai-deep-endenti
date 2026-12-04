@@ -250,6 +250,13 @@ test('links are built only from valid identifiers', () => {
   assert.equal(mentionWhere({ source: 'comment', item_title: '' }, 'it'), 'in un commento su «una scheda»');
 });
 
+test('a mention on an agenda event names no event: the database sends no title for it', () => {
+  const onEvent = { source: 'comment', item_id: ITEM, item_kind: 'event', item_title: null };
+  assert.equal(mentionWhere(onEvent, 'it'), 'in un commento su «una scheda»');
+  assert.equal(mentionWhere(onEvent, 'en'), 'in a comment on “a card”');
+  assert.equal(mentionRoute(onEvent), `elemento/${ITEM}/commenti`);
+});
+
 test('logs carry only counts, never names, emails or content', async () => {
   const runs = [
     setup({ mentions: [mention({ id: 1 }), mention({ id: 2, user_id: CHIARA })] }),

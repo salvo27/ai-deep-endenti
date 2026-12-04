@@ -11,18 +11,19 @@ import { commentsPanel } from './comments.js';
 import { aiButton } from './ai-panel.js';
 import { archiveWithConfirm, changeStatus } from './actions.js';
 import { ideaContext } from './idea.js';
+import { AGENDA_ROUTE, eventView } from './event.js';
 import { button, errorBox, exampleBanner, fieldsGrid, itemLink, metaLine, onlineHere, pageHeader, sourceBadge, statusPill, tabs } from './components.js';
 
 // Addresses of the site: their Italian words are part of the URL, not text the reader sees.
 const PATHS = { details: 'dettagli', comments: 'commenti', notes: 'appunti', edit: '#/modifica/', history: '#/storico/', trash: '#/cestino', survey: '/questionario/' }; // i18n-ignore
-const LIST_ROUTES = { experiment: '/esperimenti', interview: '/interviste', decision: '/decisioni' }; // i18n-ignore
+const LIST_ROUTES = { experiment: '/esperimenti', interview: '/interviste', decision: '/decisioni', event: AGENDA_ROUTE }; // i18n-ignore
 
 const TABS = [
   [PATHS.details, tx.editor.item.details],
   [PATHS.comments, tx.editor.item.comments],
 ];
 
-const VIEWS = { canvas: canvasView, deeptech: deeptechView, vpc: vpcView, market: marketView, competitors: competitorsView, persona: personaView, note: noteView };
+const VIEWS = { canvas: canvasView, deeptech: deeptechView, vpc: vpcView, market: marketView, competitors: competitorsView, persona: personaView, note: noteView, event: eventView };
 const CRITIQUE_KINDS = ['canvas', 'experiment', 'persona', 'vpc', 'market', 'competitors', 'deeptech']; // i18n-ignore (kinds)
 
 export function itemView(outlet, params) {

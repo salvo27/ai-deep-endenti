@@ -1,11 +1,12 @@
 // Testi in italiano: è la lingua di riferimento, l'inglese ne segue la forma.
-// Pagina Squadra: Team Canvas, divisione delle quote, disponibilità e ore lavorate.
+// Pagina Squadra: Team Canvas, divisione delle quote, agenda, disponibilità e ore lavorate.
 export const squad = {
   title: 'Squadra',
   subtitle: 'Il team che costruisce l\'azienda: chi siamo, come lavoriamo, quando siamo liberi, quante ore dedichiamo e come dividiamo le quote.',
   // «Team Canvas» è il nome dello strumento, uguale in ogni lingua: sta nel codice della pagina.
   tabs: {
     equity: 'Divisione delle quote',
+    agenda: 'Agenda',
     availability: 'Disponibilità',
     timesheet: 'Ore lavorate',
   },

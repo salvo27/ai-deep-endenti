@@ -476,6 +476,21 @@ export const boards = {
         receipt: { label: 'Scontrino' },
       },
     },
+    // Shared agenda: always «eventi» for the reader, never «impegni» (pilots and payments, or busy hours).
+    event: {
+      label: 'Evento',
+      plural: 'Eventi',
+      titleLabel: 'Nome dell\'evento',
+      fields: {
+        date: { label: 'Giorno' },
+        start: { label: 'Inizio', help: 'Lascia vuoti inizio e fine per un evento di tutto il giorno.' },
+        end: { label: 'Fine' },
+        end_date: { label: 'Ultimo giorno', help: 'Solo per un evento di tutto il giorno che dura più giorni, al massimo due settimane.' },
+        participants: { label: 'Partecipanti' },
+        place: { label: 'Luogo', help: 'Un indirizzo, oppure il link della chiamata.' },
+        details: { label: 'Dettagli' },
+      },
+    },
   },
   problems: {
     missingField: (label) => `Manca il campo "${label}".`,
@@ -483,6 +498,9 @@ export const boards = {
     missingAmount: 'Scrivi un importo maggiore di zero.',
     missingIdea: 'Scegli l\'idea a cui appartiene.',
     missingSnapshotName: 'Dai un nome alla fotografia.',
+    missingEventDate: 'Scegli il giorno dell\'evento.',
+    missingParticipants: 'Scegli almeno una persona che partecipa.',
+    tooManyParticipants: (max) => `Al massimo ${max} partecipanti.`,
   },
   // Lo storico: le parti di un percorso come "data.scores.<id>.mercato" diventano «Voti › Idea alfa › Mercato».
   history: {
@@ -551,6 +569,8 @@ export const boards = {
     validated: 'validato',
     validatedBlocks: 'Blocchi validati',
     origin: 'Origine nel generatore',
+    // Day, times and last day of an event, merged as one block in a conflict.
+    when: 'Quando',
     roadmap: 'Roadmap',
     roadmapDone: (who) => `fatto (${who})`,
     roadmapSkipped: (who) => `non serve (${who})`,

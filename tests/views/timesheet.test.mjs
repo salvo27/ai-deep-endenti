@@ -300,8 +300,8 @@ test('in «Le mie ore» a new row needs times, then the first save creates the w
 test('the Squadra tabs include «Ore lavorate» with the team view and «Le mie ore»', async () => {
   await visit(TEAM);
   const tabs = [...outlet.querySelectorAll('.tabs:not(.subtabs) .tab')];
-  assert.deepEqual(tabs.map(text), ['Team Canvas', 'Divisione delle quote', 'Disponibilità', 'Ore lavorate']);
-  assert.equal(tabs[3].getAttribute('href'), '#/squadra/ore');
+  assert.deepEqual(tabs.map(text), ['Team Canvas', 'Divisione delle quote', 'Agenda', 'Disponibilità', 'Ore lavorate']);
+  assert.equal(tabs[4].getAttribute('href'), '#/squadra/ore');
   const active = outlet.querySelector('.tab.is-active');
   assert.equal(text(active), 'Ore lavorate');
   assert.equal(active.getAttribute('aria-current'), 'page');

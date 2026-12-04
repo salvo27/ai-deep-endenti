@@ -2,7 +2,7 @@ import { h, mount, confirmDialog, toast } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { deepEqual, snapshotOf } from '../lib/diff.js';
 import { dayKey, fmtDate, fmtRelative } from '../lib/format.js';
-import { isIsoDate, isUuid } from '../lib/validate.js';
+import { isIsoDate } from '../lib/validate.js';
 import {
   DAYS,
   DAY_KEYS,
@@ -24,32 +24,27 @@ import {
   thisMonday,
   weekLabel,
 } from '../availability.js';
-import { availabilityOf, createItem, memberName, on, readProjectLocal, state, syncItems, writeProjectLocal } from '../store.js';
+import { eventBusy } from '../agenda.js';
+import { availabilityOf, canWrite, createItem, itemsOf, memberName, on, state, syncItems } from '../store.js';
 import { setLeaveGuard } from '../router.js';
 import { tx } from '../i18n/index.js';
 import { saveWithMerge } from './merge.js';
 import { avatar, errorBox, tabs } from './components.js';
+import { isChosen, loadChoice, saveChoice } from './who-counts.js';
+import { AGENDA_ROUTE } from './event.js';
 
 const t = tx.availability;
-const CHOICE_KEY = 'disponibilita-chi'; // i18n-ignore: chiave salvata sul dispositivo
 // Il titolo lo fissa il database e resta questo in ogni lingua.
 const TITLE = 'Impegni'; // i18n-ignore
 const TEAM_HREF = '#/squadra/disponibilita'; // i18n-ignore: indirizzo
 const MINE_HREF = '#/squadra/disponibilita?vista=miei'; // i18n-ignore: indirizzo
+const AGENDA_HREF = `#${AGENDA_ROUTE}`;
+// A new event of the Agenda at a free time, with the people chosen in "Who needs to be there" on this device.
+const newEventHref = (date, start, end) => `#/nuovo/event?data=${date}&dalle=${start}&alle=${end}&chi=disponibilita`; // i18n-ignore: address
 const MOVES = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 // Se il pulsante premuto sparisce o si disattiva dopo il ridisegno, il focus va al vicino.
 const FOCUS_FALLBACK = { 'week-prev': ['week-next', 'week-title'], 'week-next': ['week-prev', 'week-title'], 'back-base': ['scope-week'], save: ['scope-base', 'scope-week'] };
-
-// Chi deve esserci: admin e membri di default, gli advisor solo se scelti. Si ricorda su questo dispositivo, per progetto.
-function loadChoice() {
-  const saved = readProjectLocal(CHOICE_KEY);
-  const ids = (list) => (Array.isArray(list) ? list.filter(isUuid) : []);
-  return { on: ids(saved?.on), off: ids(saved?.off) };
-}
-
-const isChosen = (member, choice) =>
-  choice.on.includes(member.user_id) || (member.role !== 'advisor' && !choice.off.includes(member.user_id));
 
 function personData(userId) {
   const item = availabilityOf(userId);
@@ -396,6 +391,7 @@ export function availabilityView(outlet, query, chrome) {
         t.mine.intro,
         h('span', { class: 'av-touch-hint' }, ` ${t.mine.touchHint}`),
       ),
+      h('p', { class: 'muted small av-agenda-hint' }, t.mine.agendaHint, ' ', h('a', { href: AGENDA_HREF }, t.mine.agendaLink)),
       h('div', { class: 'av-scope', role: 'group', 'aria-label': t.mine.scopeLabel }, scopeButton('base', t.mine.base), scopeButton('week', t.mine.week)),
       scope === 'base'
         ? h(
@@ -419,13 +415,28 @@ export function availabilityView(outlet, query, chrome) {
     return cell.past ? t.team.pastCell(when, what) : t.team.cell(when, what);
   };
 
+  // Only admins and members write events; a time already begun is not offered.
+  const scheduleLink = (date, start, end) =>
+    canWrite()
+      ? h('a', { class: 'av-schedule small', href: newEventHref(date, start, end), 'aria-label': t.team.scheduleAt(slotLabel(date, start, end)) }, t.team.schedule)
+      : null;
+
+  // «Anna («Call fornitore», «Esame»)»: a person with the events they are in at that hour.
+  const inEventText = (entry) => t.team.eventPerson(memberName(entry.person), entry.events.map((event) => t.team.eventTitle(event.title)).join(', '));
+
   const detailOf = (cell) => {
     const line = (label, ids) => (ids.length ? h('p', { class: 'small' }, h('strong', null, `${label}: `), joinNames(ids.map(memberName))) : null);
+    // Who is in an event is said once, with the event: not again among the busy people.
+    const inEvent = cell.inEvent || [];
+    const inSome = new Set(inEvent.map((entry) => entry.person));
+    const schedule = cell.past ? null : scheduleLink(cell.date, cell.hour, cell.hour + 1);
     return [
       h('p', null, h('strong', null, slotLabel(cell.date, cell.hour, cell.hour + 1)), cell.past ? h('span', { class: 'muted' }, `, ${t.team.past}`) : null),
       line(t.team.free, cell.free),
-      line(t.team.busyPeople, cell.busy),
+      line(t.team.busyPeople, cell.busy.filter((id) => !inSome.has(id))),
+      inEvent.length ? h('p', { class: 'small av-in-event' }, h('strong', null, `${t.team.inEvent}: `), inEvent.map(inEventText).join(', ')) : null,
       line(t.team.unknown, cell.unknown),
+      schedule ? h('p', null, schedule) : null,
     ];
   };
 
@@ -440,10 +451,12 @@ export function availabilityView(outlet, query, chrome) {
     const members = state.members;
     const chosen = members.filter((member) => isChosen(member, choice));
     const people = chosen.map((member) => ({ id: member.user_id, data: personData(member.user_id) }));
-    const grid = teamGrid(people, monday);
+    const grid = teamGrid(people, monday, undefined, eventBusy(itemsOf('event'), monday));
     const best = bestSlots(grid);
     const notCounted = people.filter((person) => personState(person.data, monday) !== 'ok');
-    const anyKnown = grid.some((column) => column.some((cell) => cell.free.length + cell.busy.length > 0));
+    // Whether someone marked their own hours for at least one day of the week: the events make people busy in the grid,
+    // but they say nothing about what the people marked.
+    const anyKnown = people.some((person) => ['ok', 'partial'].includes(personState(person.data, monday)));
     const detail = h('div', { class: 'av-detail', 'aria-live': 'polite' });
     const showDetail = () =>
       mount(detail, picked ? detailOf(grid[picked.day][picked.hour - HOURS[0]]) : h('p', { class: 'muted small' }, t.team.tapHour));
@@ -455,7 +468,7 @@ export function availabilityView(outlet, query, chrome) {
         on: wasChosen ? choice.on.filter((x) => x !== id) : [...choice.on, id],
         off: wasChosen ? [...choice.off.filter((x) => x !== id), id] : choice.off.filter((x) => x !== id),
       };
-      writeProjectLocal(CHOICE_KEY, choice);
+      saveChoice(choice);
       render();
     };
 
@@ -506,6 +519,7 @@ export function availabilityView(outlet, query, chrome) {
                 null,
                 h('strong', null, slotLabel(block.date, block.start, block.end)),
                 h('span', { class: block.busy.length || block.unknown.length ? 'muted' : 'av-all' }, bestText(block)),
+                scheduleLink(block.date, block.start, block.end),
               ),
             ),
           )
@@ -708,7 +722,9 @@ export function availabilityView(outlet, query, chrome) {
   scheduleTick();
 
   const offItem = on('item', ({ item }) => {
-    if (item.kind !== 'availability') return;
+    // The events of the Agenda make people busy in the team view; my own busy hours do not depend on them.
+    if (item.kind === 'event') return mode === 'team' ? render() : undefined;
+    if (item.kind !== 'availability') return undefined;
     if (mode === 'team') return render();
     if (changed || saving || item.created_by !== state.user?.id) return undefined;
     startWorking();

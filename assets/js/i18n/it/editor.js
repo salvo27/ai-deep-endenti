@@ -1,5 +1,7 @@
 // Testi in italiano: è la lingua di riferimento, l'inglese ne segue la forma.
 // Modifica delle schede: editor, unione delle modifiche, pagina di una scheda, commenti e i pezzi comuni delle pagine.
+const capital = (text) => String(text).charAt(0).toUpperCase() + String(text).slice(1);
+
 export const editor = {
   components: {
     photo: 'Foto',
@@ -141,6 +143,23 @@ export const editor = {
     ofIdea: 'di',
     inTrash: 'Questo elemento è nel cestino.',
     goToTrash: 'Vai al cestino',
+  },
+  // Events of the shared agenda: the note and the checks of the editor, and the page of an event.
+  event: {
+    privacyNote: 'Lo vedono tutti, advisor compresi, e resta nello storico anche se lo annulli. Per le cose private segna solo l\'ora in «I miei impegni».',
+    advisorsCannot: 'Solo admin e membri possono creare e modificare gli eventi. Gli advisor li vedono e li commentano.',
+    problems: {
+      halfTime: 'Scegli sia l\'inizio sia la fine, oppure lasciali vuoti tutti e due per un evento di tutto il giorno.',
+      endBeforeStart: 'La fine deve venire dopo l\'inizio.',
+      lastDayWithTimes: 'L\'ultimo giorno vale solo per un evento di tutto il giorno: togli inizio e fine, oppure l\'ultimo giorno.',
+      lastDayBefore: 'L\'ultimo giorno deve venire dopo il giorno dell\'evento.',
+      tooLong: (days) => `L'ultimo giorno può essere al massimo ${days} giorni dopo il primo.`,
+    },
+    when: 'Quando',
+    // The weekday, the date and the times arrive already written: «Giovedì 10 dic 2026, 18:00-19:00».
+    timed: (weekday, date, span) => `${capital(weekday)} ${date}, ${span}`,
+    allDay: (weekday, date) => `${capital(weekday)} ${date}, tutto il giorno`,
+    days: (fromWeekday, from, toWeekday, to) => `Da ${fromWeekday} ${from} a ${toWeekday} ${to}`,
   },
   comments: {
     placeholder: 'Scrivi un commento; con @ tagghi qualcuno',

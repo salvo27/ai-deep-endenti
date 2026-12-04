@@ -465,6 +465,20 @@ export const boards = {
         receipt: { label: 'Receipt' },
       },
     },
+    event: {
+      label: 'Event',
+      plural: 'Events',
+      titleLabel: 'Event name',
+      fields: {
+        date: { label: 'Day' },
+        start: { label: 'Start', help: 'Leave start and end empty for an all-day event.' },
+        end: { label: 'End' },
+        end_date: { label: 'Last day', help: 'Only for an all-day event that lasts several days, two weeks at most.' },
+        participants: { label: 'Participants' },
+        place: { label: 'Place', help: 'An address, or the link to the call.' },
+        details: { label: 'Details' },
+      },
+    },
   },
   problems: {
     missingField: (label) => `Fill in "${label}".`,
@@ -472,6 +486,9 @@ export const boards = {
     missingAmount: 'Enter an amount greater than zero.',
     missingIdea: 'Choose the idea it belongs to.',
     missingSnapshotName: 'Give the snapshot a name.',
+    missingEventDate: 'Choose the day of the event.',
+    missingParticipants: 'Choose at least one participant.',
+    tooManyParticipants: (max) => `At most ${max} participants.`,
   },
   history: {
     status: 'Status',
@@ -539,6 +556,7 @@ export const boards = {
     validated: 'validated',
     validatedBlocks: 'Validated blocks',
     origin: 'Origin in the generator',
+    when: 'When',
     roadmap: 'Roadmap',
     roadmapDone: (who) => `done (${who})`,
     roadmapSkipped: (who) => `not needed (${who})`,

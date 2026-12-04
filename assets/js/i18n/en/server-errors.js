@@ -30,6 +30,8 @@ export const serverErrors = {
   timesheet_overlap: 'Two rows on the same day overlap.',
   timesheet_future_week: 'You cannot log hours in a week that has not come yet.',
   timesheet_future_day: 'You cannot log hours on a day that has not come yet.',
+  invalid_event: 'Invalid event.',
+  event_participant_not_member: 'Only people of the project can be added to an event.',
   chat_idea_not_found: 'A chat can only be linked to an idea.',
   chat_archived: 'This chat is archived.',
   reply_other_chat: 'You can only reply to a message of the same chat.',

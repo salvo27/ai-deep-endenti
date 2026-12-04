@@ -81,8 +81,8 @@ describe('pagina Squadra in inglese', () => {
     assert.equal(text(outlet.querySelector('h1')), 'Our team');
     assert.match(body, /The team building the company: who we are, how we work, when we're free, how many hours we give and how we split the equity\./);
     const tabs = [...outlet.querySelectorAll('.tabs .tab')];
-    assert.deepEqual(tabs.map(text), ['Team Canvas', 'Equity split', 'Availability', 'Hours worked']);
-    assert.deepEqual(tabs.map((a) => a.getAttribute('href')), ['#/squadra/canvas', '#/squadra/quote', '#/squadra/disponibilita', '#/squadra/ore']);
+    assert.deepEqual(tabs.map(text), ['Team Canvas', 'Equity split', 'Calendar', 'Availability', 'Hours worked']);
+    assert.deepEqual(tabs.map((a) => a.getAttribute('href')), ['#/squadra/canvas', '#/squadra/quote', '#/squadra/agenda', '#/squadra/disponibilita', '#/squadra/ore']);
     assert.deepEqual(leftovers(outlet), []);
   });
 

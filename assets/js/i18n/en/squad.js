@@ -4,6 +4,7 @@ export const squad = {
   subtitle: "The team building the company: who we are, how we work, when we're free, how many hours we give and how we split the equity.",
   tabs: {
     equity: 'Equity split',
+    agenda: 'Calendar',
     availability: 'Availability',
     timesheet: 'Hours worked',
   },

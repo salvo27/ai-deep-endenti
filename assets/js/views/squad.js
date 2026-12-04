@@ -3,6 +3,7 @@ import { KINDS, TEAM_BLOCKS } from '../schema.js';
 import { canWrite, on, singleton } from '../store.js';
 import { tx } from '../i18n/index.js';
 import { conceptButton } from './concept-help.js';
+import { agendaView } from './agenda.js';
 import { availabilityView } from './availability.js';
 import { timesheetView } from './timesheet.js';
 import { equityView } from './equity.js';
@@ -14,6 +15,7 @@ const t = tx.squad;
 const TABS = [
   ['canvas', 'Team Canvas', 'teamcanvas'],
   ['quote', t.tabs.equity, 'equity'],
+  ['agenda', t.tabs.agenda, 'agenda'],
   ['disponibilita', t.tabs.availability, 'availability'],
   ['ore', t.tabs.timesheet, 'timesheet'],
 ];
@@ -48,6 +50,7 @@ export function teamCanvasView(item) {
 
 export function squadView(outlet, params, query) {
   const tab = TABS.some(([key]) => key === params.tab) ? params.tab : 'canvas';
+  if (tab === 'agenda') return agendaView(outlet, query, (actions) => squadChrome(tab, actions));
   if (tab === 'disponibilita') return availabilityView(outlet, query, (actions) => squadChrome(tab, actions));
   if (tab === 'ore') return timesheetView(outlet, query, (actions) => squadChrome(tab, actions));
   const [, , kind] = TABS.find(([key]) => key === tab);

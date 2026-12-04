@@ -88,7 +88,8 @@ const weekRange = () => text(outlet.querySelector('.av-week-title .muted'));
 const person = (name) => [...outlet.querySelectorAll('.av-person')].find((b) => text(b.querySelector('.av-person-name')).replace(/ · advisor$/, '') === name);
 const peopleNames = () => [...outlet.querySelectorAll('.av-person-name')].map(text);
 const personState = (name) => text(person(name).querySelector('.av-person-state'));
-const best = () => [...outlet.querySelectorAll('.av-best li')].map((li) => [...li.children].map(text));
+// The "Fissa qui" link of each best time is checked in availability-agenda.test.mjs.
+const best = () => [...outlet.querySelectorAll('.av-best li')].map((li) => [...li.children].filter((el) => !el.matches('.av-schedule')).map(text));
 const bestCard = () => text(outlet.querySelector('.av-best-card'));
 const notCounted = () => text([...outlet.querySelectorAll('.av-best-card p')].find((p) => text(p).startsWith('Non contano')));
 const detail = () => text(outlet.querySelector('.av-detail'));
@@ -226,8 +227,8 @@ test('in «I miei impegni» a tap marks an hour and the first save creates my it
 test('the Squadra tabs include Disponibilità and the other tabs still work', async () => {
   let body = await visit('#/squadra');
   const tabs = [...outlet.querySelectorAll('.tabs .tab')];
-  assert.deepEqual(tabs.map(text), ['Team Canvas', 'Divisione delle quote', 'Disponibilità', 'Ore lavorate']);
-  assert.deepEqual(tabs.map((a) => a.getAttribute('href')), ['#/squadra/canvas', '#/squadra/quote', '#/squadra/disponibilita', '#/squadra/ore']);
+  assert.deepEqual(tabs.map(text), ['Team Canvas', 'Divisione delle quote', 'Agenda', 'Disponibilità', 'Ore lavorate']);
+  assert.deepEqual(tabs.map((a) => a.getAttribute('href')), ['#/squadra/canvas', '#/squadra/quote', '#/squadra/agenda', '#/squadra/disponibilita', '#/squadra/ore']);
   assert.equal(text(outlet.querySelector('.tab.is-active')), 'Team Canvas');
   assert.match(body, /Il Team Canvas non è ancora stato compilato/);
   assert.match(body, /quando siamo liberi/);

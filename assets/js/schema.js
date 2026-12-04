@@ -16,6 +16,7 @@ import { fmtDate, fmtMoney } from './lib/format.js';
 import { CURRENCIES, EXPENSE_CATEGORIES, MOVEMENT_TYPES, SPLIT_MODES, sanitizeExpense, sanitizeExpenseGroup } from './expenses.js';
 import { dayName, hoursText, sanitizeAvailability, sanitizeBusy, shortDate } from './availability.js';
 import { areaLabel, clockText, durationText, sanitizeEntry, sanitizeTimesheet, timesheetProblem } from './timesheet.js';
+import { eventClock, eventProblem, eventTime, sanitizeEvent, whenValue } from './agenda.js';
 
 const T = tx.boards;
 const K = T.kinds;
@@ -163,6 +164,7 @@ const noteField = fieldsOf('note');
 const equityField = fieldsOf('equity');
 const expenseGroupField = fieldsOf('expensegroup');
 const expenseField = fieldsOf('expense');
+const eventField = fieldsOf('event');
 
 // La landing page si chiama così in tutte e due le lingue.
 const METHODS = { ...K.experiment.fields.method.options, landing: 'Landing page' };
@@ -491,9 +493,26 @@ export const KINDS = {
     ],
     extraKeys: ['group', 'split'],
   },
+  // Shared agenda: only for labels, editor and history, the data is validated by sanitizeEvent (agenda.js).
+  event: {
+    label: K.event.label,
+    plural: K.event.plural,
+    icon: 'calendar',
+    titleLabel: K.event.titleLabel,
+    statuses: null,
+    fields: [
+      eventField('date', 'date'),
+      eventField('start', 'time'),
+      eventField('end', 'time'),
+      eventField('end_date', 'date'),
+      eventField('participants', 'members'),
+      eventField('place', 'text'),
+      eventField('details', 'textarea'),
+    ],
+  },
 };
 
-export const BOARD_KINDS = ['idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note']; // i18n-ignore
+export const BOARD_KINDS = ['idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note', 'event']; // i18n-ignore
 export const IDEA_CHILD_KINDS = ['canvas', 'experiment', 'interview', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'survey', 'note']; // i18n-ignore
 export const TEAM_KINDS = ['teamcanvas', 'equity'];
 export const EXPENSE_KINDS = ['expensegroup', 'expense'];
@@ -539,7 +558,7 @@ function sanitizeRoadmap(raw) {
   return Object.keys(out).length ? out : null;
 }
 
-function sanitizeField(def, value) {
+export function sanitizeField(def, value) {
   switch (def.type) {
     case 'text':
       return cleanLine(value) || undefined;
@@ -551,6 +570,9 @@ function sanitizeField(def, value) {
       return def.options.some(([v]) => v === value) ? value : undefined;
     case 'date':
       return isIsoDate(value) ? value : undefined;
+    // Minutes from midnight in 15-minute steps, 0 to 1440 (the end of the day).
+    case 'time':
+      return eventTime(value) ?? undefined;
     case 'member':
     case 'experiment':
     case 'interview':
@@ -926,6 +948,7 @@ export function sanitizeSnapshot(kind, snapshot) {
   else if (kind === 'expense') data = sanitizeExpense(raw);
   else if (kind === 'availability') data = sanitizeAvailability(raw);
   else if (kind === 'timesheet') data = sanitizeTimesheet(raw);
+  else if (kind === 'event') data = sanitizeEvent(raw);
   else {
     for (const f of def.fields) {
       const value = sanitizeField(f, raw[f.key]);
@@ -974,6 +997,7 @@ export function snapshotProblem(kind, snapshot) {
   if (def.needsIdea && !snapshot.idea_id) return problems.missingIdea;
   if (kind === 'scoresnap' && !snapshot.title) return problems.missingSnapshotName;
   if (kind === 'timesheet') return timesheetProblem(snapshot.data);
+  if (kind === 'event') return eventProblem(snapshot.data);
   return null;
 }
 
@@ -1086,6 +1110,7 @@ export function describePath(kind, path, ctx = {}) {
     if (!tail[0]) return H.validatedBlocks;
     return trail(CANVAS_BLOCKS.find((b) => b.key === tail[0])?.label || tail[0], H.validated);
   }
+  if (kind === 'event' && head === 'when') return H.when;
   if (kind === 'idea' && head === 'origin') return H.origin;
   if (kind === 'idea' && head === 'roadmap') return tail[0] ? trail(H.roadmap, ctx.roadmapStep?.(tail[0]) || tail[0]) : H.roadmap;
   return fieldOf(kind, head)?.label || head;
@@ -1140,6 +1165,12 @@ export function formatValue(kind, path, value, ctx = {}) {
       const rows = value.map(sanitizeEntry).filter(Boolean);
       return rows.length ? rows.map((e) => `${dayName(e.day)} ${clockText(e.start)}-${clockText(e.end)} (${areaLabel(e.area)})`) : [H.noRows];
     }
+  }
+  if (kind === 'event') {
+    // Day and times merge as one packed block (packWhen of agenda.js): a conflict shows it in words.
+    if (path === 'data.when') return whenValue(value);
+    if ((path === 'data.start' || path === 'data.end') && Number.isInteger(value)) return eventClock(value);
+    if (path === 'data.date' || path === 'data.end_date') return fmtDate(value) || value;
   }
   const key = path.replace(/^data\./, '').split('.')[0];
   const def = fieldOf(kind, key);

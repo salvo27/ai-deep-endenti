@@ -126,6 +126,28 @@ export function textBlock(text) {
   return h('div', { class: 'text-block' }, text);
 }
 
+// A web address at the start of a text (http or https only), without the punctuation that may close a sentence after it.
+const WEB_ADDRESS = /^(https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?\x27\x22])([^]*)$/i;
+
+/** The web address a text starts with and the text after it ({ href, rest }), or null. */
+export function webAddress(value) {
+  const match = typeof value === 'string' ? WEB_ADDRESS.exec(value) : null;
+  return match ? { href: match[1], rest: match[2] } : null;
+}
+
+/**
+ * The place of an event: a web address at its start (a call, a map) is a link that opens in a new tab, learns nothing
+ * of this site and is not followed by search engines; the rest, and any other place, is plain text.
+ */
+export function placeView(place, attrs = {}) {
+  const web = webAddress(place);
+  return h(
+    'span',
+    attrs,
+    web ? [h('a', { href: web.href, target: '_blank', rel: 'noopener noreferrer nofollow' }, web.href), web.rest || null] : place,
+  );
+}
+
 export function commitmentBadge(value) {
   if (!value) return null;
   const def = fieldOf('interview', 'commitment');

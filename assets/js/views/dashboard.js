@@ -15,6 +15,7 @@ import {
   writeProjectLocal,
 } from '../store.js';
 import { ranking } from '../scoring.js';
+import { isQuietEvent } from '../notifications.js';
 import { avatar, button, emptyState, errorBox, itemLink, kindBadge, loading, pageHeader, statusPill } from './components.js';
 import { revisionLine } from './history.js';
 import { dueLabel, myContactTodos, unownedContacts } from './contacts.js';
@@ -49,6 +50,25 @@ export function dashboardData(now = new Date()) {
 // The number and its label: the label agrees with the number (1 idea, 2 ideas).
 function stat(value, label, href) {
   return h('a', { class: 'stat', href }, h('strong', null, String(value)), h('span', null, label(value)));
+}
+
+const NEWS = 15;
+const NEWS_PAGES = 5;
+
+// Up to NEWS revisions of others since the last visit (on the first visit the latest ones, mine included). What the
+// card leaves out (my own changes, the agenda events the bell would not announce to me) must not take the place of real
+// news: older pages are read until NEWS are found, the window runs out or NEWS_PAGES pages were read.
+async function newsSince(lastSeen) {
+  const shown = [];
+  let beforeId;
+  for (let page = 0; page < NEWS_PAGES && shown.length < NEWS; page += 1) {
+    const rows = await api.listRevisions({ sinceIso: lastSeen || undefined, beforeId, limit: NEWS });
+    const older = beforeId === undefined ? rows : rows.filter((r) => r.id < beforeId);
+    shown.push(...older.filter((r) => (r.author_id !== state.user.id || !lastSeen) && !isQuietEvent(r)));
+    if (rows.length < NEWS || !older.length) break;
+    beforeId = older.at(-1).id;
+  }
+  return shown.slice(0, NEWS);
 }
 
 function deadline(item) {
@@ -141,8 +161,8 @@ export function dashboardView(outlet) {
 
   const loadNews = async () => {
     try {
-      const revisions = await api.listRevisions({ sinceIso: lastSeen || undefined, limit: 15 });
-      const others = revisions.filter((r) => r.author_id !== state.user.id || !lastSeen);
+      // Agenda events follow the rule of the bell: only what their participants would hear about.
+      const others = await newsSince(lastSeen);
       mount(news,
         others.length
           ? h('ul', { class: 'log' }, others.map((r) => revisionLine(r)))

@@ -575,7 +575,7 @@ alter table public.items add constraint items_kind_check check (
   kind in (
     'idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors',
     'note', 'teamcanvas', 'equity', 'criteria', 'score', 'generator', 'scoresnap', 'survey', 'expensegroup', 'expense', 'availability',
-    'timesheet'
+    'timesheet', 'event'
   )
 );
 
@@ -667,14 +667,14 @@ begin
     or (new.kind = 'contact' and new.status in ('da_contattare', 'contattata', 'fissata', 'in_contatto', 'chiusa'))
     or (new.kind = 'survey' and new.status in ('bozza', 'aperto', 'chiuso'))
     or (new.kind in ('canvas', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'note', 'teamcanvas', 'equity', 'criteria', 'score', 'generator', 'scoresnap',
-                     'expensegroup', 'expense', 'availability', 'timesheet')
+                     'expensegroup', 'expense', 'availability', 'timesheet', 'event')
         and new.status is null),
     false
   ) then
     raise exception 'invalid_status' using errcode = '22023';
   end if;
   if new.kind in ('idea', 'canvas', 'experiment', 'interview', 'decision', 'contact', 'deeptech', 'persona', 'vpc', 'market', 'competitors', 'note', 'scoresnap', 'survey',
-                  'expensegroup', 'expense')
+                  'expensegroup', 'expense', 'event')
      and btrim(new.title) = '' then
     raise exception 'title_required' using errcode = '22023';
   end if;
@@ -682,7 +682,7 @@ begin
     raise exception 'idea_required' using errcode = '22023';
   end if;
   if new.kind in ('idea', 'decision', 'teamcanvas', 'equity', 'criteria', 'score', 'generator', 'scoresnap', 'expensegroup', 'expense', 'availability',
-                  'timesheet')
+                  'timesheet', 'event')
      and new.idea_id is not null then
     raise exception 'idea_not_allowed' using errcode = '22023';
   end if;
@@ -926,6 +926,80 @@ begin
         raise exception 'timesheet_future_day' using errcode = 'P0001';
       end if;
     end;
+  end if;
+
+  -- Agenda: un giorno, un orario a passi di 15 minuti dentro la giornata oppure tutto il giorno (anche per più giorni, al
+  -- massimo due settimane), da 1 a 30 partecipanti, un luogo e dei dettagli. Nessun altro campo. Ore italiane, senza fuso.
+  -- Come per le ore lavorate, ogni controllo che converte sta dentro un case: un valore sbagliato dà invalid_event.
+  if new.kind = 'event' then
+    if not coalesce(case when jsonb_typeof(new.data) = 'object' then
+         not exists (
+           select 1 from jsonb_object_keys(new.data) k
+           where k not in ('date', 'start', 'end', 'end_date', 'participants', 'place', 'details')
+         )
+         and coalesce(jsonb_typeof(new.data -> 'date'), '') = 'string'
+         and (new.data ->> 'date') ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+         -- Inizio e fine tutti e due (un orario) o nessuno dei due (tutto il giorno); niente eventi oltre la mezzanotte.
+         and case
+               when not new.data ? 'start' and not new.data ? 'end' then true
+               when coalesce(jsonb_typeof(new.data -> 'start'), '') = 'number' and (new.data ->> 'start') ~ '^[0-9]{1,4}$'
+                    and coalesce(jsonb_typeof(new.data -> 'end'), '') = 'number' and (new.data ->> 'end') ~ '^[0-9]{1,4}$' then
+                 (new.data ->> 'start')::int % 15 = 0 and (new.data ->> 'end')::int % 15 = 0
+                 and (new.data ->> 'start')::int < (new.data ->> 'end')::int and (new.data ->> 'end')::int <= 1440
+               else false
+             end
+         -- Il giorno di fine solo per gli eventi di tutto il giorno; l'intervallo si controlla sotto, sulle date vere.
+         and (not new.data ? 'end_date' or (
+               not new.data ? 'start'
+               and coalesce(jsonb_typeof(new.data -> 'end_date'), '') = 'string'
+               and (new.data ->> 'end_date') ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))
+         -- Partecipanti: id di persone, scritti come li scrive il database (minuscole), senza doppioni.
+         and case when coalesce(jsonb_typeof(new.data -> 'participants'), '') = 'array' then
+               jsonb_array_length(new.data -> 'participants') between 1 and 30
+               and not exists (
+                 select 1 from jsonb_array_elements(new.data -> 'participants') p
+                 where coalesce(jsonb_typeof(p), '') <> 'string'
+                    or (p #>> '{}') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               )
+               and (select count(distinct p) from jsonb_array_elements(new.data -> 'participants') p) = jsonb_array_length(new.data -> 'participants')
+             else false end
+         and (not new.data ? 'place'
+              or (coalesce(jsonb_typeof(new.data -> 'place'), '') = 'string' and char_length(new.data ->> 'place') between 1 and 200))
+         and (not new.data ? 'details'
+              or (coalesce(jsonb_typeof(new.data -> 'details'), '') = 'string' and char_length(new.data ->> 'details') between 1 and 2000))
+       else false end, false) then
+      raise exception 'invalid_event' using errcode = '22023';
+    end if;
+    -- Date vere: una data impossibile come il 31 febbraio fa fallire la conversione, e anche quella è rifiutata.
+    declare
+      v_date date;
+      v_end_date date;
+    begin
+      begin
+        v_date := (new.data ->> 'date')::date;
+        v_end_date := (new.data ->> 'end_date')::date;
+      exception when others then
+        raise exception 'invalid_event' using errcode = '22023';
+      end;
+      if v_end_date is not null and (v_end_date <= v_date or v_end_date > v_date + 13) then
+        raise exception 'invalid_event' using errcode = '22023';
+      end if;
+    end;
+    -- Chi si aggiunge è una persona del progetto, cercata con i permessi di chi scrive. Chi c'era già resta anche se nel
+    -- frattempo è uscito dal progetto: un ex membro in elenco non blocca le modifiche, ma non si rimette una volta tolto.
+    if exists (
+         select 1 from jsonb_array_elements_text(new.data -> 'participants') p (id)
+         where not exists (
+             select 1 from jsonb_array_elements_text(case
+               when tg_op = 'UPDATE' and jsonb_typeof(old.data -> 'participants') = 'array' then old.data -> 'participants'
+               else '[]'::jsonb
+             end) o (id)
+             where o.id = p.id
+           )
+           and not exists (select 1 from public.members m where m.project_id = new.project_id and m.user_id = p.id::uuid)
+       ) then
+      raise exception 'event_participant_not_member' using errcode = 'P0001';
+    end if;
   end if;
 
   if tg_op = 'INSERT' then
@@ -2228,6 +2302,7 @@ $$;
 
 -- La chat Generale è salvata come 'Generale' in ogni progetto: chat_is_general dice all'email di chiamarla nella lingua
 -- di chi riceve.
+-- Il titolo di un evento dell'agenda non va mai al servizio email: l'email di una menzione dice solo «una scheda».
 create or replace function public.notify_pending_mentions(p_since timestamptz)
 returns table (
   id bigint,
@@ -2255,7 +2330,8 @@ security definer
 set search_path = ''
 as $$
   select mn.id, mn.user_id, mn.author_id, a.display_name, mn.source, mn.source_id, mn.chat_id, c.title, coalesce(c.is_general, false),
-         mn.item_id, i.title, i.kind, mn.excerpt, mn.created_at, mn.read_at, mn.project_id, pj.name, rcpt.language
+         mn.item_id, case when i.kind = 'event' then null else i.title end, i.kind, mn.excerpt, mn.created_at, mn.read_at, mn.project_id,
+         pj.name, rcpt.language
   from public.mentions mn
   join public.projects pj on pj.id = mn.project_id and pj.archived_at is null
   join public.members mb on mb.project_id = mn.project_id and mb.user_id = mn.user_id

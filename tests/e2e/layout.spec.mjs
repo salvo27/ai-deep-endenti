@@ -10,6 +10,9 @@ const { addDays, shortDate, thisMonday, weekLabel } = await import('../../assets
 const IDEA = '11111111-1111-4111-8111-111111111111';
 const SURVEY = 'eeeeeeee-0000-4000-8000-000000000001';
 const EXPENSES = 'ffffffff-0000-4000-8000-000000000001';
+// Events of the preview: tomorrow's long team event, next week's single person exam.
+const EVENT = 'e0000000-0000-4000-8000-000000000010';
+const SINGLE_EVENT = 'e0000000-0000-4000-8000-000000000002';
 const IDEA_TABS = ['roadmap', 'analisi', 'validazione', 'discussione', 'canvas', 'clienti', 'mercato', 'deeptech', 'esperimenti', 'interviste', 'questionari', 'appunti', 'voti', 'commenti', 'storico'];
 
 const PAGES = [
@@ -33,6 +36,12 @@ const PAGES = [
   '#/decisioni',
   '#/generatore',
   '#/squadra',
+  '#/squadra/agenda',
+  '#/squadra/agenda?vista=miei',
+  `#/elemento/${EVENT}`,
+  `#/elemento/${SINGLE_EVENT}`,
+  '#/nuovo/event',
+  `#/modifica/${EVENT}`,
   '#/squadra/disponibilita',
   '#/squadra/disponibilita?vista=miei',
   '#/squadra/ore',
@@ -325,6 +334,8 @@ test('disponibilità: le ore impegnate sono piene, senza la rotellina di caricam
 });
 
 for (const [hash, section, view] of [
+  ['#/squadra/agenda', 'Agenda', 'Tutti'],
+  ['#/squadra/agenda?vista=miei', 'Agenda', 'Solo i miei'],
   ['#/squadra/disponibilita', 'Disponibilità', 'Orari della squadra'],
   ['#/squadra/disponibilita?vista=miei', 'Disponibilità', 'I miei impegni'],
   ['#/squadra/ore', 'Ore lavorate', 'Ore della squadra'],

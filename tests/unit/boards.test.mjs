@@ -191,3 +191,15 @@ test('a note belongs to an idea and keeps a long Markdown text', () => {
   assert.equal(schema.sanitizeSnapshot('note', { title: 'N', data: { body: 'b'.repeat(60000) } }).data.body.length, 50000);
   assert.equal(schema.snapshotProblem('note', { ...clean, idea_id: null }), 'Scegli l\'idea a cui appartiene.');
 });
+
+test('un evento non appartiene mai a un idea, chiede un nome, un giorno e chi partecipa', () => {
+  const clean = schema.sanitizeSnapshot('event', { title: 'Call', idea_id: IDEA, data: { date: '2026-12-10', participants: [ME_ID] } });
+  assert.equal(clean.idea_id, null);
+  assert.equal(clean.status, null);
+  assert.equal(schema.snapshotProblem('event', clean), null);
+  assert.match(schema.snapshotProblem('event', { ...clean, title: '' }) || '', /Manca il campo/);
+  assert.match(schema.snapshotProblem('event', { ...clean, data: { participants: [ME_ID] } }) || '', /giorno/);
+  assert.match(schema.snapshotProblem('event', { ...clean, data: { date: '2026-12-10', participants: [] } }) || '', /partecipa/);
+  assert.equal(schema.routeFor({ kind: 'event', id: IDEA }), `#/elemento/${IDEA}`);
+  assert.ok(schema.BOARD_KINDS.includes('event') && !schema.IDEA_CHILD_KINDS.includes('event'));
+});

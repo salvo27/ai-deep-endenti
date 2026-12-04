@@ -141,6 +141,21 @@ export const editor = {
     inTrash: 'This item is in the trash.',
     goToTrash: 'Go to the trash',
   },
+  event: {
+    privacyNote: 'Everyone sees it, advisors included, and it stays in the history even if you cancel it. For private things, mark only the hour in “My busy hours”.',
+    advisorsCannot: 'Only admins and members can create and edit events. Advisors see them and comment on them.',
+    problems: {
+      halfTime: 'Choose both the start and the end, or leave both empty for an all-day event.',
+      endBeforeStart: 'The end must come after the start.',
+      lastDayWithTimes: 'The last day is only for an all-day event: remove the start and end, or the last day.',
+      lastDayBefore: 'The last day must come after the day of the event.',
+      tooLong: (days) => `The last day can be at most ${days} days after the first.`,
+    },
+    when: 'When',
+    timed: (weekday, date, span) => `${weekday} ${date}, ${span}`,
+    allDay: (weekday, date) => `${weekday} ${date}, all day`,
+    days: (fromWeekday, from, toWeekday, to) => `From ${fromWeekday} ${from} to ${toWeekday} ${to}`,
+  },
   comments: {
     placeholder: 'Write a comment; use @ to tag someone',
     newComment: 'New comment',

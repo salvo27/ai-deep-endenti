@@ -1,5 +1,9 @@
 // Testi in italiano: è la lingua di riferimento, l'inglese ne segue la forma.
 // La campanella: cosa fanno gli altri nel progetto aperto. Ogni frase riceve chi l'ha fatto e il titolo già tra virgolette.
+
+// «Tutto il giorno» and «Dal 30 nov» open a sentence in the agenda; here they follow the title.
+const lower = (text) => String(text).charAt(0).toLowerCase() + String(text).slice(1);
+
 export const notifications = {
   quote: (title) => `«${title}»`,
   untitled: 'senza titolo',
@@ -44,6 +48,16 @@ export const notifications = {
     competitors: 'un\'analisi dei concorrenti',
     deeptech: 'una scheda deep tech',
     note: 'una nota',
+  },
+  // Agenda events, only for the people taking part. When it is arrives written: «mer 9 dic, 18:00-19:00»,
+  // «gio 10 dic, tutto il giorno», «dall'11 dic al 13 dic» (days: an event over more days).
+  event: {
+    on: (day, date, time) => `${day} ${date}, ${lower(time)}`,
+    over: (text) => lower(text),
+    created: (who, title, when) => `${who} ha fissato ${title} ${when}`,
+    moved: (who, title, when, days) => (days ? `${who} ha spostato ${title} nei giorni ${when}` : `${who} ha spostato ${title} a ${when}`),
+    cancelled: (who, title) => `${who} ha annullato ${title}`,
+    restored: (who, title) => `${who} ha ripristinato ${title}`,
   },
   comment: (who, target) => `${who} ha commentato ${target}`,
   claudeAnswer: (who, target) => `${who} ha salvato una risposta di Claude su ${target}`,

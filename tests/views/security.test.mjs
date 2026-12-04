@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setupDom, flush } from '../setup/dom.mjs';
-import { IDS, ME, boardItems, members, revision, XSS } from '../setup/fixtures.mjs';
+import { EVENT_IDS, IDS, ME, boardItems, eventItems, members, mondayKey, revision, shiftDay, XSS } from '../setup/fixtures.mjs';
 
 // fileURLToPath and not .pathname: on Windows the pathname starts with /C:/ and the files are not found.
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -39,6 +39,8 @@ beforeEach(async () => {
   store.state.user = { id: ME };
   store.setMembers(members().map((m) => ({ ...m, display_name: `${m.display_name} ${XSS}` })));
   boardItems({ xss: true }).forEach((i) => store.applyItem(i));
+  // Next week's events: all of them in the agenda, whatever the day the tests run.
+  eventItems({ monday: shiftDay(mondayKey(), 7), xss: true }).forEach((i) => store.applyItem(i));
   api.listRevisions = async () => [revision({ title: XSS, message: XSS })];
   api.itemHistory = async () => [revision({ title: XSS, data: { pitch: XSS } })];
   api.listComments = async (id) => [{ id: 'c0000000-0000-4000-8000-000000000001', item_id: id, author_id: ME, body: XSS, created_at: '2026-10-17T10:00:00Z' }];
@@ -79,6 +81,11 @@ test('content written by users never becomes HTML on any page', async () => {
     '#/team',
     '#/profilo',
     `#/modifica/${IDS.idea}`,
+    '#/squadra/agenda',
+    '#/squadra/agenda?vista=miei',
+    `#/elemento/${EVENT_IDS.team}`,
+    `#/elemento/${EVENT_IDS.single}`,
+    `#/modifica/${EVENT_IDS.team}`,
   ];
   let shownAsText = 0;
   for (const page of pages) {

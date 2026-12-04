@@ -38,6 +38,9 @@ import { conceptButton } from './concept-help.js';
 import { saveWithMerge } from './merge.js';
 import { errorBox, pageHeader, photoView } from './components.js';
 import { attachMentions } from './mention-input.js';
+import { AGENDA_ROUTE, eventFormProblem, eventPrefill } from './event.js';
+import { DETAILS_MAX, EVENT_STEP, PLACE_MAX, eventClock } from '../agenda.js';
+import { DAY_MINUTES } from '../timesheet.js';
 import { resizePhoto } from '../lib/photo.js';
 import { MAX_NOTE_IMAGES, imagePaths, imagePointer, markdownToNote, noteTitle, removeUnusedImages, renderNote, uploadNoteImage } from '../notes.js';
 
@@ -45,6 +48,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 const stage = (status) => KINDS.contact.statuses.findIndex(([v]) => v === status);
 
 const CUSTOM_EDITORS = { canvas: canvasEditor, competitors: competitorsEditor, equity: equityEditor };
+
+// The times of an event: every 15 minutes from 00:00 to 24:00, the end of the day.
+const TIMES = Array.from({ length: DAY_MINUTES / EVENT_STEP + 1 }, (_, i) => [String(i * EVENT_STEP), eventClock(i * EVENT_STEP)]);
+// The longest place and details the database accepts for an event: the form stops there instead of cutting.
+const EVENT_LIMITS = { place: PLACE_MAX, details: DETAILS_MAX };
 
 // Addresses and parameters of the site: their Italian words are part of the URL, not text the reader sees.
 const PATHS = { edit: '/modifica/', create: '/nuovo/', survey: '/questionario/', surveys: '/questionari', status: 'stato', contact: 'contatto' }; // i18n-ignore
@@ -94,6 +102,7 @@ export function initialSnapshot(kind, query = new URLSearchParams()) {
     }
   }
   if (kind === 'decision') snapshot.data = { date: today(), ideas: ideaId ? [ideaId] : [] };
+  if (kind === 'event') snapshot.data = eventPrefill(query);
   if (kind === 'idea') {
     snapshot.title = query.get('title') || '';
     if (query.get('origin')) snapshot.data.origin = query.get('origin');
@@ -405,9 +414,9 @@ export function fieldControl(def, working, onChange) {
   };
   switch (def.type) {
     case 'text':
-      return h('input', { class: 'input', type: 'text', value: value || '', placeholder: def.placeholder || '', maxlength: LIMITS.line, onInput: (e) => set(e.target.value) });
+      return h('input', { class: 'input', type: 'text', value: value || '', placeholder: def.placeholder || '', maxlength: def.maxlength || LIMITS.line, onInput: (e) => set(e.target.value) });
     case 'textarea':
-      return autoGrow(h('textarea', { class: 'input', rows: def.rows || 4, value: value || '', placeholder: def.placeholder || '', maxlength: LIMITS.text, onInput: (e) => set(e.target.value) }));
+      return autoGrow(h('textarea', { class: 'input', rows: def.rows || 4, value: value || '', placeholder: def.placeholder || '', maxlength: def.maxlength || LIMITS.text, onInput: (e) => set(e.target.value) }));
     case 'select':
       if (def.default) {
         return h('select', { class: 'input', onChange: (e) => set(e.target.value) }, def.options.map(([v, label]) => h('option', { value: v, selected: v === (value || def.default) }, label)));
@@ -415,15 +424,22 @@ export function fieldControl(def, working, onChange) {
       return h('select', { class: 'input', onChange: (e) => set(e.target.value || undefined) }, options(def.options, value));
     case 'date':
       return h('input', { class: 'input', type: 'date', value: value || '', onChange: (e) => set(e.target.value || undefined) });
+    // Minutes from midnight, in 15-minute steps; the empty choice leaves the time out.
+    case 'time':
+      return h('select', { class: 'input', onChange: (e) => set(e.target.value === '' ? undefined : Number(e.target.value)) }, options(TIMES, Number.isInteger(value) ? String(value) : ''));
     case 'member':
       return h('select', { class: 'input', onChange: (e) => set(e.target.value || undefined) }, options(state.members.map((m) => [m.user_id, m.display_name]), value));
-    case 'members':
-      return checkList(state.members.map((m) => [m.user_id, m.display_name]), value, (id, checked) => {
+    case 'members': {
+      // Someone already chosen who has left the project stays in the list, so they can be taken out.
+      const gone = (Array.isArray(value) ? value : []).filter((id) => isUuid(id) && !state.members.some((m) => m.user_id === id));
+      const entries = [...state.members.map((m) => [m.user_id, m.display_name]), ...gone.map((id) => [id, tx.common.formerMember])];
+      return checkList(entries, value, (id, checked) => {
         const list = new Set(working.data[def.key] || []);
         if (checked) list.add(id);
         else list.delete(id);
         set([...list]);
       });
+    }
     case 'ideas':
       return checkList(ideas().map((i) => [i.id, i.title]), value, (id, checked) => {
         const list = new Set(working.data[def.key] || []);
@@ -505,7 +521,7 @@ export function editorView(outlet, params, query) {
     return null;
   }
   if (!canWrite()) {
-    mount(outlet, errorBox({ message: texts.advisorsCannot }));
+    mount(outlet, errorBox({ message: kind === 'event' ? tx.editor.event.advisorsCannot : texts.advisorsCannot }));
     return null;
   }
   if (isExample(editing)) {
@@ -526,7 +542,8 @@ export function editorView(outlet, params, query) {
   let dirty = false;
   const cleanups = [];
 
-  const isDirty = () => !deepEqual(sanitizeSnapshot(kind, working), sanitizeSnapshot(kind, base));
+  // A lone time or a wrong last day of an event vanish when sanitized: they still count as a change, so Save says what is wrong.
+  const isDirty = () => !deepEqual(sanitizeSnapshot(kind, working), sanitizeSnapshot(kind, base)) || (kind === 'event' && eventFormProblem(working.data) !== null);
   const saveDraft = debounce(() => {
     if (dirty) writeLocal(draftKey, { snapshot: working, base, baseVersion, savedAt: new Date().toISOString() });
   }, 600);
@@ -551,6 +568,7 @@ export function editorView(outlet, params, query) {
   const backTo = () => {
     if (editing) return routeFor(editing).slice(1);
     if (def.singleton) return routeFor({ kind }).slice(1);
+    if (kind === 'event') return AGENDA_ROUTE;
     return base.idea_id ? `/idea/${base.idea_id}` : '/';
   };
   const cancelButton = h('button', { type: 'button', class: 'btn btn-ghost', onClick: () => navigate(backTo()) }, tx.common.actions.cancel);
@@ -595,14 +613,18 @@ export function editorView(outlet, params, query) {
           h('select', { class: 'input', onChange: (e) => { working.status = e.target.value; onChange(); } }, def.statuses.map(([v, label]) => h('option', { value: v, selected: v === working.status }, label))),
         )
       : null;
+    // An event is seen by the whole project and stays in the history: a fixed note under its name says so.
+    const note = kind === 'event' ? h('p', { class: 'field-help event-note', id: 'event-note' }, tx.editor.event.privacyNote) : null;
     const title = h('input', {
       class: 'input input-title',
       type: 'text',
       value: working.title,
       maxlength: LIMITS.title,
       placeholder: def.titlePlaceholder || (kind === 'interview' ? texts.interviewTitlePlaceholder : ''),
+      'aria-describedby': note ? note.id : undefined,
       onInput: (e) => { working.title = e.target.value; onChange(); },
     });
+    const titleField = h('label', { class: 'field is-wide' }, h('span', { class: 'field-label' }, def.titleLabel), title);
 
     const fieldsForm = (fields) =>
       h(
@@ -620,14 +642,15 @@ export function editorView(outlet, params, query) {
         ]),
       );
     const custom = CUSTOM_EDITORS[kind];
-    const body = custom ? h('div', { class: 'stack' }, custom(working, onChange), def.fields.length && kind !== 'canvas' ? fieldsForm(def.fields) : null) : fieldsForm(def.fields);
+    const fields = kind === 'event' ? def.fields.map((f) => (EVENT_LIMITS[f.key] ? { ...f, maxlength: EVENT_LIMITS[f.key] } : f)) : def.fields;
+    const body = custom ? h('div', { class: 'stack' }, custom(working, onChange), fields.length && kind !== 'canvas' ? fieldsForm(fields) : null) : fieldsForm(fields);
 
     mount(
       formHost,
       h(
         'div',
         { class: 'form-top' },
-        def.singleton || def.titleFromBody ? null : h('label', { class: 'field is-wide' }, h('span', { class: 'field-label' }, def.titleLabel), title),
+        def.singleton || def.titleFromBody ? null : note ? h('div', { class: 'field is-wide' }, titleField, note) : titleField,
         ideaSelect,
         statusSelect,
       ),
@@ -656,7 +679,7 @@ export function editorView(outlet, params, query) {
     let snapshot = sanitizeSnapshot(kind, working);
     if (kind === 'interview' && !snapshot.title) snapshot = { ...snapshot, title: autoInterviewTitle(snapshot.data) };
     if (def.titleFromBody) snapshot = { ...snapshot, title: noteTitle(snapshot.data.body) || texts.noteTitle(fmtDate(snapshot.data.date || new Date().toISOString().slice(0, 10))) };
-    const problem = snapshotProblem(kind, snapshot);
+    const problem = snapshotProblem(kind, snapshot) || (kind === 'event' ? eventFormProblem(working.data) : null);
     if (problem) {
       mount(error, errorBox({ message: problem }));
       return;

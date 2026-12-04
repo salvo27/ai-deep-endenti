@@ -71,6 +71,54 @@ export function boardItems({ xss = false } = {}) {
   ];
 }
 
+// Days as the site writes them (YYYY-MM-DD), worked out here and not imported from the site: a file in English loads
+// this module before it chooses its language, so nothing of the site may load with it.
+const pad = (n) => String(n).padStart(2, '0');
+export function shiftDay(key, days) {
+  const date = new Date(`${key}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+/** The Monday of the local week of `now`, like thisMonday() of availability.js. */
+export function mondayKey(now = new Date()) {
+  const key = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return shiftDay(key, -((new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7));
+}
+
+export const EVENT_IDS = {
+  team: 'e0000000-0000-4000-8000-000000000001',
+  single: 'e0000000-0000-4000-8000-000000000002',
+  days: 'e0000000-0000-4000-8000-000000000003',
+};
+
+// Agenda events in the week of `monday` (by default the one the tests run in): a team event on Wednesday evening, a
+// single person's event on Thursday morning, an all-day event from Friday to Sunday.
+export function eventItems({ monday = mondayKey(), xss = false } = {}) {
+  const title = (t) => (xss ? `${t} ${XSS}` : t);
+  return [
+    item({
+      id: EVENT_IDS.team,
+      kind: 'event',
+      title: title('Riunione con il mentor'),
+      data: { date: shiftDay(monday, 2), start: 1080, end: 1140, participants: [ME, OTHER], place: 'https://meet.example.com/alfa', details: title('Portare le domande') },
+    }),
+    item({
+      id: EVENT_IDS.single,
+      kind: 'event',
+      title: title('Esame di Analisi'),
+      created_by: OTHER,
+      updated_by: OTHER,
+      data: { date: shiftDay(monday, 3), start: 540, end: 720, participants: [OTHER], place: title('Aula 3') },
+    }),
+    item({
+      id: EVENT_IDS.days,
+      kind: 'event',
+      title: title('Fiera di settore'),
+      data: { date: shiftDay(monday, 4), end_date: shiftDay(monday, 6), participants: [ME, ADVISOR] },
+    }),
+  ];
+}
+
 export function revision(over) {
   return {
     id: 1,

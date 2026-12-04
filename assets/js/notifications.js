@@ -1,7 +1,9 @@
 import { api } from './lib/api.js';
 import { routeFor, statusLabel } from './schema.js';
 import { currentProjectId, emit, getItem, memberName, on, readLocal, readProjectLocal, state, timesheetsOf, writeLocal, writeProjectLocal } from './store.js';
-import { addDays, thisMonday, weekLabel } from './availability.js';
+import { DAY_KEYS, addDays, dayShort, shortDate, thisMonday, weekLabel, weekdayIndex } from './availability.js';
+import { WHEN_KEYS, eventDays, sanitizeEvent, whenText } from './agenda.js';
+import { isPlainObject } from './lib/diff.js';
 import { pledgeFor, sanitizeTimesheet } from './timesheet.js';
 import { tx } from './i18n/index.js';
 
@@ -44,6 +46,28 @@ function expenseText(rev, who, title) {
   if (item?.data?.type === 'rimborso') return t.expense.refund(who, where);
   if (item?.data?.type === 'entrata') return t.expense.income(who, title, where);
   return t.expense.expense(who, title, where);
+}
+
+// Agenda events are announced only to the people taking part, and only when the event is created, moved (its day or
+// times change), cancelled or restored: a new title, place, details or list of participants stays in the history.
+// The participants are those of the event as it is now (someone removed hears no more); a revision arriving live before
+// its event says them itself. The day and times are those of the revision when it carries them (live), else the event's.
+function eventText(rev, who, title) {
+  const item = getItem(rev.item_id);
+  const now = item ? sanitizeEvent(item.data) : null;
+  const then = isPlainObject(rev.data) ? sanitizeEvent(rev.data) : null;
+  if (!(now ?? then)?.participants.includes(state.user?.id)) return null;
+  const e = t.event;
+  if (rev.op === 'delete') return e.cancelled(who, title);
+  if (rev.op === 'restore') return e.restored(who, title);
+  const moved = (rev.op === 'update' || rev.op === 'revert') && Array.isArray(rev.changed) && rev.changed.some((key) => WHEN_KEYS.includes(key));
+  if (rev.op !== 'create' && !moved) return null;
+  const data = then?.date ? then : now;
+  // Without a day to say there is nothing to announce: the database never saves an event without one.
+  if (!data?.date) return null;
+  const days = eventDays(data).length > 1;
+  const when = days ? e.over(whenText(data)) : e.on(dayShort(DAY_KEYS[weekdayIndex(data.date)]), shortDate(data.date), whenText(data));
+  return rev.op === 'create' ? e.created(who, title, when, days) : e.moved(who, title, when, days);
 }
 
 export function describeRevision(rev) {
@@ -92,6 +116,9 @@ export function describeRevision(rev) {
     case 'expense':
       if (rev.op === 'create') text = expenseText(rev, who, title);
       break;
+    case 'event':
+      text = eventText(rev, who, title);
+      break;
     default:
       if (boardPhrase(rev.kind) && rev.op === 'create') text = t.board(who, boardPhrase(rev.kind), title);
   }
@@ -99,9 +126,17 @@ export function describeRevision(rev) {
   return { id: `r-${rev.id}`, text, href, at: rev.created_at, authorId: rev.author_id, kind: rev.kind };
 }
 
+/** Whether a revision is an event change the bell would not announce to me: the dashboard news leave it out too. */
+export const isQuietEvent = (rev) => rev?.kind === 'event' && describeRevision(rev) === null;
+
+// Comments on an event follow the rule of its revisions: only the people taking part hear about them. Someone else
+// named with @ still hears through the mentions.
+const outsideEvent = (item) => item?.kind === 'event' && !sanitizeEvent(item.data).participants.includes(state.user?.id);
+
 export function describeComment(row) {
   if (row.deleted_at || row.edited_at) return null;
   const item = getItem(row.item_id);
+  if (outsideEvent(item)) return null;
   const who = memberName(row.author_id);
   const target = item ? quoted(item.title) : t.aCard;
   const text = row.ai_task ? t.claudeAnswer(who, target) : t.comment(who, target);

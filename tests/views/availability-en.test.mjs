@@ -90,7 +90,8 @@ const weekTitle = () => text(outlet.querySelector('.av-week-title strong'));
 const person = (name) => [...outlet.querySelectorAll('.av-person')].find((b) => text(b.querySelector('.av-person-name')).replace(/ · advisor$/, '') === name);
 const personState = (name) => text(person(name).querySelector('.av-person-state'));
 const personMark = (name) => text(person(name).querySelector('.av-person-mark'));
-const best = () => [...outlet.querySelectorAll('.av-best li')].map((li) => [...li.children].map(text));
+// The "Schedule here" link of each best time is checked in availability-agenda-en.test.mjs.
+const best = () => [...outlet.querySelectorAll('.av-best li')].map((li) => [...li.children].filter((el) => !el.matches('.av-schedule')).map(text));
 const bestCard = () => text(outlet.querySelector('.av-best-card'));
 const notCounted = () => text([...outlet.querySelectorAll('.av-best-card p')].find((p) => text(p).startsWith('Not counting')));
 const detail = () => text(outlet.querySelector('.av-detail'));
