@@ -148,6 +148,27 @@ function fakeDelete(deletes) {
   };
 }
 
+// Bruno salva la stessa scheda mentre la modifico: la nuova versione arriva dal vivo, come fa Realtime.
+function savedByBruno(id, data) {
+  const prev = store.getItem(id);
+  const theirs = item({ ...prev, version: prev.version + 1, updated_by: OTHER, data: { ...prev.data, ...data } });
+  store.applyItem(theirs);
+  return theirs;
+}
+
+// Il database finto fa come save_item: salva solo chi parte dall'ultima versione, agli altri risponde conflict.
+function database(latest, { sendsLatest = true } = {}) {
+  const saves = [];
+  let current = latest;
+  api.saveItem = async (args) => {
+    saves.push(structuredClone(args));
+    if (args.baseVersion !== current.version) return sendsLatest ? { status: 'conflict', item: current } : { status: 'conflict' };
+    current = { ...current, ...args.snapshot, version: current.version + 1, updated_by: ME };
+    return { status: 'ok', item: current };
+  };
+  return saves;
+}
+
 describe('pagina delle spese in inglese', () => {
   it('elenca i gruppi attivi con il totale e il mio saldo', async () => {
     await visit('#/spese');
@@ -591,6 +612,35 @@ describe('finestra di un movimento in inglese', () => {
     assert.equal(text(dialog().querySelector('.form-error')), "Couldn't save.");
   });
 
+  it('se intanto un altro ha salvato lo stesso campo chiede quale versione tenere, in inglese', async () => {
+    await visit(`#/spese/${G}?movimento=${M.dinner}`);
+    const theirs = savedByBruno(M.dinner, { amount: 6500, note: 'Paid with the project card' });
+    const saves = database(theirs);
+    typeInto(dialog().querySelector('.exp-amount-input'), '70.00');
+    buttonNamed(dialog().querySelector('.modal-actions'), 'Save').click();
+    await flush(10);
+    const ask = lastDialog();
+    assert.notEqual(ask, dialog());
+    assert.equal(text(ask.querySelector('.modal-header h2')), 'Conflicting changes');
+    assert.match(text(ask), /While you were editing, Bruno saved changes to the same fields\./);
+    assert.deepEqual([...ask.querySelectorAll('legend')].map((l) => text(l)), ['Amount']);
+    assert.deepEqual([...ask.querySelectorAll('.conflict-option')].map((o) => [text(o.querySelector('.conflict-option-label')), text(o.lastElementChild)]), [
+      ['Your version', '70.00'],
+      ['Bruno’s version', '65.00'],
+    ]);
+    assert.deepEqual(footer(ask), ['Cancel', 'Save with these choices']);
+    assert.deepEqual(leftovers(ask), []);
+    const theirsChoice = ask.querySelector('input[value="theirs"]');
+    theirsChoice.checked = true;
+    theirsChoice.dispatchEvent(new window.Event('change'));
+    buttonNamed(ask, 'Save with these choices').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1, 2]);
+    assert.equal(saves[1].snapshot.data.amount, 6500);
+    assert.equal(saves[1].snapshot.data.note, 'Paid with the project card');
+    assert.equal(dialog(), null);
+  });
+
   it('un movimento si sposta nel cestino con conferma e messaggio inglesi', async () => {
     const deletes = [];
     fakeDelete(deletes);
@@ -669,7 +719,34 @@ describe('scheda Gruppo in inglese', () => {
     await visit(`#/spese/${G}/gruppo`);
     store.applyItem(item({ id: G, kind: 'expensegroup', title: 'Startup costs', version: 2, updated_by: OTHER, data: { currency: 'EUR', people } }));
     await flush();
-    assert.match(toasts(), /Someone changed the group: reload the tab before saving\./);
+    assert.match(toasts(), /Someone changed the group: when you save, their changes are merged with yours\./);
+  });
+
+  it('salvare dopo il cambio di un altro unisce le sue modifiche e lo dice in inglese', async () => {
+    await visit(`#/spese/${G}/gruppo`);
+    const theirs = savedByBruno(G, { notes: 'October accounts' });
+    const saves = database(theirs);
+    typeInto(outlet.querySelector('.exp-settings input[type="text"]'), 'First year costs');
+    buttonNamed(outlet, 'Save').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1, 2]);
+    assert.equal(saves[1].snapshot.title, 'First year costs');
+    assert.equal(saves[1].snapshot.data.notes, 'October accounts');
+    assert.equal(saves[1].message, 'Group updated');
+    assert.match(toasts(), /Your changes were merged with Bruno’s\./);
+    assert.match(toasts(), /Group saved\./);
+  });
+
+  it('se il gruppo non si salva perché intanto è cambiato lo dice in inglese', async () => {
+    await visit(`#/spese/${G}/gruppo`);
+    const theirs = savedByBruno(G, { notes: 'October accounts' });
+    const saves = database(theirs, { sendsLatest: false });
+    typeInto(outlet.querySelector('.exp-settings input[type="text"]'), 'First year costs');
+    buttonNamed(outlet, 'Save').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1]);
+    assert.equal(text(outlet.querySelector('.exp-settings .form-error')), 'Someone changed this item in the meantime.');
+    assert.doesNotMatch(toasts(), /Group saved\./);
   });
 
   it('il gruppo si sposta nel cestino con conferma e messaggio inglesi', async () => {

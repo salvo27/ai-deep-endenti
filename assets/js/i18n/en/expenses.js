@@ -205,7 +205,7 @@ export const expenses = {
     trash: 'Move the group to the trash',
     trashConfirm: (title) => `The group “${title}” and its transactions disappear from Expenses. You can restore it from the trash.`,
     trashed: 'Expense group moved to the trash',
-    changedElsewhere: 'Someone changed the group: reload the tab before saving.',
+    changedElsewhere: 'Someone changed the group: when you save, their changes are merged with yours.',
     unavailable: 'Group not available',
     inTrash: 'This group is in the trash: restore it from there to see it.',
     missing: "The group doesn't exist or is no longer available.",

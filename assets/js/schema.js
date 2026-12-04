@@ -1135,6 +1135,7 @@ export function formatValue(kind, path, value, ctx = {}) {
   // Un conflitto su un elenco intero: i nomi delle righe, non gli oggetti.
   if (kind === 'survey' && path === 'data.questions' && Array.isArray(value)) return value.map((q) => q?.label || q?.id || '');
   if (kind === 'criteria' && path === 'data.criteria' && Array.isArray(value)) return value.map((c) => c?.label || c?.key || '');
+  if (kind === 'expensegroup' && path === 'data.people' && Array.isArray(value)) return value.map((p) => p?.name || p?.id || '');
   if (kind === 'canvas' && path === 'data.validated' && typeof value === 'object') {
     return Object.keys(value).filter((key) => value[key] === true).map((key) => CANVAS_BLOCKS.find((b) => b.key === key)?.label || key);
   }

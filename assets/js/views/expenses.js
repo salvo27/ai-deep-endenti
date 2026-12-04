@@ -1,5 +1,6 @@
 import { tx } from '../i18n/index.js';
 import { api } from '../lib/api.js';
+import { snapshotOf } from '../lib/diff.js';
 import { busy, confirmDialog, h, mount, openModal, svg, toast } from '../lib/dom.js';
 import { dayKey, downloadFile, fmtDate, shortId, slugFile } from '../lib/format.js';
 import { icon } from '../lib/icons.js';
@@ -43,8 +44,9 @@ import {
 import { imageUrl, uploadNoteImage } from '../notes.js';
 import { navigate } from '../router.js';
 import { EXPENSE_KINDS } from '../schema.js';
-import { archiveItem, canWrite, createItem, getItem, itemsOf, on, saveSnapshot, state, statusError } from '../store.js';
+import { archiveItem, canWrite, createItem, getItem, itemsOf, on, state } from '../store.js';
 import { button, emptyState, pageHeader, tabs } from './components.js';
+import { saveWithMerge } from './merge.js';
 
 const t = tx.expenses;
 const { actions: commonActions, states: commonStates } = tx.common;
@@ -771,9 +773,10 @@ function openMovementDialog(group, movement, { onSaved } = {}) {
     const snapshot = { title: text, data };
     try {
       if (movement) {
-        const current = getItem(movement.id) || movement;
-        const res = await saveSnapshot(current, snapshot, null);
-        if (res.status !== 'ok') return fail(statusError(res.status).message);
+        // Si parte dalla versione aperta, non dall'ultima arrivata dal vivo: se intanto un altro ha salvato, le sue
+        // modifiche si uniscono alle mie e si chiede solo per i campi cambiati da tutti e due.
+        const result = await saveWithMerge(movement, snapshotOf(movement), snapshot, null);
+        if (result.cancelled) return true;
       } else {
         await createItem('expense', snapshot, null);
       }
@@ -1182,9 +1185,12 @@ function settingsTab(group, movements, { writable }) {
       }
       const snapshot = fields.read();
       if (movements.length) snapshot.data.currency = group.data.currency;
-      const res = await saveSnapshot(getItem(group.id) || group, snapshot, t.group.updated);
-      if (res.status !== 'ok') {
-        error.textContent = statusError(res.status).message;
+      // Come per i movimenti: si parte dal gruppo che il modulo mostra, così chi ha salvato intanto non viene sovrascritto.
+      try {
+        const result = await saveWithMerge(group, snapshotOf(group), snapshot, t.group.updated);
+        if (result.cancelled) return;
+      } catch (err) {
+        error.textContent = err?.message || t.movement.saveFailed;
         error.hidden = false;
         return;
       }

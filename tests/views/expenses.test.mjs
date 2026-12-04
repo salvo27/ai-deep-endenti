@@ -300,6 +300,137 @@ test('a link to a movement opens it for editing and saving keeps its currency an
   assert.equal(saves[0].snapshot.data.currency, 'USD');
 });
 
+describe('salvataggi di un altro mentre si modifica', () => {
+  const lastDialog = () => [...document.querySelectorAll('dialog')].at(-1) || null;
+  const toasts = () => text(document.querySelector('.toasts'));
+
+  // Bruno salva la stessa scheda: la nuova versione arriva dal vivo, come fa Realtime.
+  function savedByBruno(id, { title, ...data }) {
+    const prev = store.getItem(id);
+    const theirs = item({ ...prev, title: title ?? prev.title, version: prev.version + 1, updated_by: OTHER, data: { ...prev.data, ...data } });
+    store.applyItem(theirs);
+    return theirs;
+  }
+
+  // Il database finto fa come save_item: salva solo chi parte dall'ultima versione, agli altri risponde conflict.
+  function database(latest, { sendsLatest = true } = {}) {
+    const saves = [];
+    let current = latest;
+    api.saveItem = async (args) => {
+      saves.push(structuredClone(args));
+      if (args.baseVersion !== current.version) return sendsLatest ? { status: 'conflict', item: current } : { status: 'conflict' };
+      current = { ...current, ...args.snapshot, version: current.version + 1, updated_by: ME };
+      return { status: 'ok', item: current };
+    };
+    return saves;
+  }
+
+  it('un movimento si salva a partire dalla versione aperta, e se intanto è cambiato lo dice invece di sovrascrivere', async () => {
+    await visit(`#/spese/${G}?movimento=${M.dinner}`);
+    const theirs = savedByBruno(M.dinner, { note: 'Pagata con la carta del progetto' });
+    const saves = database(theirs, { sendsLatest: false });
+    typeInto(dialog().querySelector('.exp-amount-input'), '70,00');
+    footerButton('Salva').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1]);
+    assert.ok(dialog(), 'la finestra resta aperta con quello che ho scritto');
+    assert.equal(text(dialog().querySelector('.form-error')), 'Qualcuno ha modificato questo elemento nel frattempo.');
+    assert.equal(store.getItem(M.dinner).data.note, 'Pagata con la carta del progetto');
+  });
+
+  it('le modifiche di un altro ai campi che non ho toccato restano, unite alle mie', async () => {
+    await visit(`#/spese/${G}?movimento=${M.dinner}`);
+    const theirs = savedByBruno(M.dinner, { category: 'viaggi', note: 'Pagata con la carta del progetto' });
+    const saves = database(theirs);
+    typeInto(dialog().querySelector('.exp-amount-input'), '70,00');
+    footerButton('Salva').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1, 2]);
+    const { data } = saves[1].snapshot;
+    assert.equal(data.amount, 7000);
+    assert.equal(data.category, 'viaggi');
+    assert.equal(data.note, 'Pagata con la carta del progetto');
+    assert.equal(dialog(), null);
+    assert.match(toasts(), /Le tue modifiche sono state unite a quelle di Bruno\./);
+    assert.equal(store.getItem(M.dinner).version, 3);
+  });
+
+  it('se abbiamo cambiato lo stesso campo chiede quale versione tenere, e annullare lascia la finestra aperta', async () => {
+    await visit(`#/spese/${G}?movimento=${M.dinner}`);
+    const theirs = savedByBruno(M.dinner, { amount: 6500, note: 'Con il dolce' });
+    const saves = database(theirs);
+    typeInto(dialog().querySelector('.exp-amount-input'), '70,00');
+    footerButton('Salva').click();
+    await flush(10);
+    let ask = lastDialog();
+    assert.notEqual(ask, dialog());
+    assert.match(text(ask), /Mentre modificavi, Bruno ha salvato/);
+    assert.deepEqual([...ask.querySelectorAll('legend')].map((l) => text(l)), ['Importo']);
+    byText(ask, 'button', 'Annulla').click();
+    await flush(10);
+    assert.equal(document.querySelectorAll('dialog').length, 1);
+    assert.equal(dialog().querySelector('.exp-amount-input').value, '70,00');
+    assert.equal(saves.length, 1);
+
+    footerButton('Salva').click();
+    await flush(10);
+    ask = lastDialog();
+    const theirsChoice = ask.querySelector('input[value="theirs"]');
+    theirsChoice.checked = true;
+    theirsChoice.dispatchEvent(new window.Event('change'));
+    byText(ask, 'button', 'Salva con queste scelte').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1, 1, 2]);
+    assert.equal(saves[2].snapshot.data.amount, 6500);
+    assert.equal(saves[2].snapshot.data.note, 'Con il dolce');
+    assert.equal(document.querySelector('dialog'), null);
+  });
+
+  it('nella scheda Gruppo salvare unisce le modifiche di un altro invece di cancellarle', async () => {
+    await visit(`#/spese/${G}/gruppo`);
+    const theirs = savedByBruno(G, { notes: 'Conti di ottobre' });
+    await flush();
+    assert.match(toasts(), /Qualcuno ha modificato il gruppo: quando salvi, le sue modifiche si uniscono alle tue\./);
+    const saves = database(theirs);
+    typeInto(outlet.querySelector('input[placeholder^="Per esempio"]'), 'Costi del primo anno');
+    byText(outlet, 'button', 'Salva').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1, 2]);
+    assert.equal(saves[1].snapshot.title, 'Costi del primo anno');
+    assert.equal(saves[1].snapshot.data.notes, 'Conti di ottobre');
+    assert.deepEqual(saves[1].snapshot.data.people, people);
+  });
+
+  it('se entrambi abbiamo cambiato le persone del gruppo chiede quale elenco tenere, mostrando i nomi', async () => {
+    await visit(`#/spese/${G}/gruppo`);
+    const theirs = savedByBruno(G, { people: [...people, { id: 'g', name: 'Giulia' }] });
+    const saves = database(theirs);
+    byText(outlet, 'button', 'Aggiungi una persona').click();
+    typeInto([...outlet.querySelectorAll('.exp-person-name-input')].at(-1), 'Franco');
+    byText(outlet, 'button', 'Salva').click();
+    await flush(10);
+    byText(lastDialog(), 'button', 'Annulla').click();
+    await flush(10);
+    assert.equal(document.querySelector('dialog'), null);
+    assert.equal(saves.length, 1);
+    assert.doesNotMatch(toasts(), /Gruppo salvato/);
+    assert.equal([...outlet.querySelectorAll('.exp-person-name-input')].at(-1).value, 'Franco', 'quello che ho scritto resta');
+
+    byText(outlet, 'button', 'Salva').click();
+    await flush(10);
+    const ask = lastDialog();
+    assert.deepEqual([...ask.querySelectorAll('legend')].map((l) => text(l)), ['Persone']);
+    assert.deepEqual([...ask.querySelectorAll('.conflict-option')].map((o) => [text(o.querySelector('.conflict-option-label')), text(o.lastElementChild)]), [
+      ['La tua versione', 'Anna, Bruno, Elena, Franco'],
+      ['La versione di Bruno', 'Anna, Bruno, Elena, Giulia'],
+    ]);
+    byText(ask, 'button', 'Salva con queste scelte').click();
+    await flush(10);
+    assert.deepEqual(saves.map((s) => s.baseVersion), [1, 1, 2]);
+    assert.deepEqual(saves[2].snapshot.data.people.map((p) => p.name), ['Anna', 'Bruno', 'Elena', 'Franco']);
+  });
+});
+
 test('people in some movement cannot be removed and the currency is fixed after the first movement', async () => {
   const saves = [];
   api.saveItem = async (args) => {

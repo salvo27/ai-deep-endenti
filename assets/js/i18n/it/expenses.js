@@ -205,7 +205,7 @@ export const expenses = {
     trash: 'Sposta il gruppo nel cestino',
     trashConfirm: (title) => `Il gruppo «${title}» e i suoi movimenti spariscono dalle Spese. Si può ripristinare dal cestino.`,
     trashed: 'Gruppo di spese spostato nel cestino',
-    changedElsewhere: 'Qualcuno ha modificato il gruppo: ricarica la scheda prima di salvare.',
+    changedElsewhere: 'Qualcuno ha modificato il gruppo: quando salvi, le sue modifiche si uniscono alle tue.',
     unavailable: 'Gruppo non disponibile',
     inTrash: 'Questo gruppo è nel cestino: ripristinalo da lì per vederlo.',
     missing: 'Il gruppo non esiste o non è più disponibile.',
