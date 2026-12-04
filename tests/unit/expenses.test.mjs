@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   amountText,
@@ -12,6 +12,8 @@ import {
   ibanBank,
   ibanValid,
   inGroupCurrency,
+  lastBusiness,
+  scopeShares,
   looksLikeIban,
   movementEffects,
   movementsCsv,
@@ -237,10 +239,10 @@ test('the CSV lists movements oldest first, with converted amounts, people names
     move({ type: 'spesa', amount: 5000, currency: 'USD', rate: 0.9, paid_by: 'b', date: '2026-10-01', split: { mode: 'parti', shares: { a: 1, b: 1 } }, category: 'viaggi' }, { title: 'Taxi; aeroporto' }),
   ];
   const lines = movementsCsv(group(), movements).split('\r\n');
-  assert.equal(lines[0], 'Data;Tipo;Descrizione;Categoria;Importo;Valuta;Cambio;Importo in EUR;Pagato da;Diviso tra;Nota');
-  assert.equal(lines[1], '2026-10-01;Spesa;"Taxi; aeroporto";Viaggi e trasporti;50,00;USD;0,9;45,00;Bruno;"Anna 22,50; Bruno 22,50";');
-  assert.equal(lines[2], "2026-10-02;Spesa;Spesa;Software e servizi online;10,00;EUR;;10,00;Anna;\"Anna 3,34; Bruno 3,33; Carla 3,33\";'=SOMMA(A1)");
-  assert.equal(lines[3], '2026-10-03;Rimborso;Rimborso;;3,33;EUR;;3,33;Bruno;Anna;');
+  assert.equal(lines[0], 'Data;Tipo;Descrizione;Categoria;Aziendale;Importo;Valuta;Cambio;Importo in EUR;Pagato da;Diviso tra;Nota');
+  assert.equal(lines[1], '2026-10-01;Spesa;"Taxi; aeroporto";Viaggi e trasporti;No;50,00;USD;0,9;45,00;Bruno;"Anna 22,50; Bruno 22,50";');
+  assert.equal(lines[2], "2026-10-02;Spesa;Spesa;Software e servizi online;No;10,00;EUR;;10,00;Anna;\"Anna 3,34; Bruno 3,33; Carla 3,33\";'=SOMMA(A1)");
+  assert.equal(lines[3], '2026-10-03;Rimborso;Rimborso;;;3,33;EUR;;3,33;Bruno;Anna;');
 });
 
 test('movements are sorted by date, newest first, then by creation', () => {
@@ -302,4 +304,81 @@ test('the bank comes from the IBAN itself, with known Italian codes, cooperative
   assert.equal(ibanBank('GB82 WEST 1234 5698 7654 32'), 'IBAN britannico');
   assert.equal(ibanBank('IT60 X054 2811 1010 0000 0123 457'), null, 'un IBAN sbagliato non dice nulla');
   assert.equal(ibanBank('Satispay'), null);
+});
+
+describe('spese aziendali', () => {
+  const base = { group: GROUP_ID, type: 'spesa', amount: 100, date: '2026-10-01', paid_by: 'a', split: { mode: 'parti', shares: { a: 1 } } };
+
+  it('una spesa segnata come aziendale lo resta', () => {
+    assert.equal(sanitizeExpense({ ...base, business: true }).business, true);
+  });
+
+  for (const value of [false, 'true', 1, 'sì', null, {}]) {
+    it(`il valore ${JSON.stringify(value)} non segna la spesa come aziendale`, () => {
+      assert.equal(Object.hasOwn(sanitizeExpense({ ...base, business: value }), 'business'), false);
+    });
+  }
+
+  for (const type of ['rimborso', 'entrata']) {
+    it(`un movimento di tipo ${type} non è mai aziendale`, () => {
+      assert.equal(Object.hasOwn(sanitizeExpense({ ...base, type, business: true }), 'business'), false);
+    });
+  }
+
+  it('una nuova spesa parte aziendale solo se lo è la spesa più recente del gruppo, senza contare rimborsi ed entrate', () => {
+    const older = equal(100, 'a', ['a'], { date: '2026-10-01', business: true });
+    const newer = equal(100, 'a', ['a'], { date: '2026-10-05' });
+    const refund = move({ type: 'rimborso', amount: 100, paid_by: 'a', date: '2026-10-09', split: { mode: 'parti', shares: { b: 1 } } });
+    const income = move({ type: 'entrata', amount: 100, paid_by: 'a', date: '2026-10-10', split: { mode: 'parti', shares: { a: 1 } } });
+    assert.equal(lastBusiness([]), false);
+    assert.equal(lastBusiness([refund, income]), false);
+    assert.equal(lastBusiness([older, newer]), false);
+    assert.equal(lastBusiness([newer, { ...older, data: { ...older.data, date: '2026-10-07' } }]), true);
+    assert.equal(lastBusiness([older, refund, income]), true);
+  });
+
+  it('le statistiche separano le spese aziendali da quelle personali, senza contare entrate e rimborsi', () => {
+    const movements = [
+      equal(3000, 'a', ['a', 'b', 'c'], { business: true }),
+      equal(1000, 'b', ['a', 'b'], { business: true, currency: 'USD', rate: 0.5 }),
+      equal(900, 'b', ['a', 'b', 'c']),
+      move({ type: 'entrata', amount: 300, paid_by: 'a', business: true, split: { mode: 'parti', shares: { a: 1 } } }),
+      move({ type: 'rimborso', amount: 200, paid_by: 'b', split: { mode: 'parti', shares: { a: 1 } } }),
+    ];
+    const stats = groupStats(group(), movements, { now: new Date(2026, 10, 1) });
+    assert.deepEqual(stats.business, { total: 3500, count: 2 });
+    assert.deepEqual(stats.personal, { total: 900, count: 1 });
+    assert.equal(stats.total, 4400);
+  });
+
+  it('senza spese aziendali tutte le spese sono personali', () => {
+    const stats = groupStats(group(), [equal(900, 'b', ['a', 'b'])], { now: new Date(2026, 10, 1) });
+    assert.deepEqual(stats.business, { total: 0, count: 0 });
+    assert.deepEqual(stats.personal, { total: 900, count: 1 });
+  });
+
+  // Le due percentuali sommano sempre a 100 e una parte che c'è non si legge mai 0%, né l'altra 100%.
+  for (const [business, total, expected] of [
+    [1250, 10000, { business: 13, personal: 87 }],
+    [375, 1000, { business: 38, personal: 62 }],
+    [50, 10000, { business: 1, personal: 99 }],
+    [9990, 10000, { business: 99, personal: 1 }],
+    [10000, 10000, { business: 100, personal: 0 }],
+    [0, 10000, { business: 0, personal: 100 }],
+    [0, 0, { business: 0, personal: 0 }],
+  ]) {
+    it(`con ${business} aziendali su ${total} le percentuali sono ${expected.business} e ${expected.personal}`, () => {
+      assert.deepEqual(scopeShares({ total, business: { total: business } }), expected);
+    });
+  }
+
+  it('il CSV dice Sì per le spese aziendali, No per le altre spese e nulla per rimborsi ed entrate', () => {
+    const movements = [
+      equal(1000, 'a', ['a', 'b'], { category: 'software', date: '2026-10-01', business: true }),
+      equal(500, 'a', ['a', 'b'], { category: 'pasti', date: '2026-10-02' }),
+      move({ type: 'entrata', amount: 300, paid_by: 'a', date: '2026-10-03', split: { mode: 'parti', shares: { a: 1 } } }, { title: 'Premio' }),
+    ];
+    const lines = movementsCsv(group(), movements).split('\r\n');
+    assert.deepEqual(lines.map((line) => line.split(';')[4]), ['Aziendale', 'Sì', 'No', '']);
+  });
 });

@@ -146,6 +146,8 @@ export function sanitizeExpense(raw = {}) {
   }
   data.split = { mode: data.type === 'rimborso' ? 'parti' : mode, shares };
   if (data.type === SPESA) data.category = EXPENSE_CATEGORIES.some(([c]) => c === raw.category) ? raw.category : 'altro';
+  // Aziendale è un'etichetta delle sole spese, salvata solo quando è vera: saldi e divisione non cambiano.
+  if (data.type === SPESA && raw.business === true) data.business = true;
   const note = cleanText(raw.note, EXPENSE_LIMITS.note);
   if (note) data.note = note;
   if (typeof raw.receipt === 'string' && RECEIPT_PATH_RE.test(raw.receipt)) data.receipt = raw.receipt;
@@ -343,11 +345,16 @@ export function groupStats(group, movements, { me = null, now = new Date() } = {
   let income = 0;
   let mine = 0;
   let count = 0;
+  const business = { total: 0, count: 0 };
+  const personal = { total: 0, count: 0 };
   for (const m of movements) {
     const { total: value, shares } = inGroupCurrency(m.data, currency);
     if (m.data.type === SPESA) {
       count += 1;
       total += value;
+      const scope = m.data.business === true ? business : personal;
+      scope.total += value;
+      scope.count += 1;
       byCategory.set(m.data.category || 'altro', (byCategory.get(m.data.category || 'altro') || 0) + value);
       const month = byMonth.get(String(m.data.date || '').slice(0, 7));
       if (month) month.total += value;
@@ -361,7 +368,21 @@ export function groupStats(group, movements, { me = null, now = new Date() } = {
     .map(([key, value]) => ({ key, label: categoryLabel(key), total: value }))
     .sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, locale));
   const people = groupPeople(group).length;
-  return { total, income, mine, count, perPerson: people ? Math.round(total / people) : 0, categories, months };
+  return { total, income, mine, count, business, personal, perPerson: people ? Math.round(total / people) : 0, categories, months };
+}
+
+// Le percentuali delle spese aziendali e personali sul totale: sommano sempre a 100, e una parte che c'è non si legge
+// mai 0% (né l'altra 100%), come succederebbe arrotondandole una per una.
+export function scopeShares({ total, business }) {
+  if (!total) return { business: 0, personal: 0 };
+  const exact = (business.total / total) * 100;
+  const share = business.total > 0 && business.total < total ? Math.min(99, Math.max(1, Math.round(exact))) : Math.round(exact);
+  return { business: share, personal: 100 - share };
+}
+
+// Una nuova spesa parte aziendale se lo è la più recente del gruppo: in un gruppo per i costi dell'azienda lo sono quasi tutte.
+export function lastBusiness(movements) {
+  return sortMovements(movements).find((m) => m.data.type === SPESA)?.data.business === true;
 }
 
 export function sortMovements(movements) {
@@ -375,7 +396,7 @@ export function movementsCsv(group, movements, { separator = t.csv.separator } =
   const currency = group.data.currency;
   const name = (id) => personName(group, id);
   const c = t.csv;
-  const headers = [c.date, c.type, c.description, c.category, c.amount, c.currency, c.rate, c.amountIn(currency), c.paidBy, c.splitBetween, c.note];
+  const headers = [c.date, c.type, c.description, c.category, c.business, c.amount, c.currency, c.rate, c.amountIn(currency), c.paidBy, c.splitBetween, c.note];
   const rows = sortMovements(movements)
     .reverse()
     .map((m) => {
@@ -390,6 +411,7 @@ export function movementsCsv(group, movements, { separator = t.csv.separator } =
         typeLabel(d.type),
         m.title,
         d.type === SPESA ? categoryLabel(d.category) : '',
+        d.type === SPESA ? (d.business === true ? c.yes : c.no) : '',
         amountText(d.amount, d.currency),
         d.currency,
         d.currency === currency ? '' : rateText(d.rate),

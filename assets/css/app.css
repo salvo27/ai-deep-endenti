@@ -5153,6 +5153,17 @@ button.chat-quote {
 }
 
 /* Spese condivise */
+/* Con le spese aziendali i riquadri delle statistiche sono cinque o sei: tre per riga, due sul telefono. */
+.stats.exp-stats-split {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+  .stats.exp-stats-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .exp-group-card {
   display: flex;
   flex-direction: column;

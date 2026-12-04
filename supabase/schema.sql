@@ -794,7 +794,9 @@ begin
          and (new.data -> 'split' ->> 'mode') in ('parti', 'quote', 'importi')
          and jsonb_typeof(new.data -> 'split' -> 'shares') = 'object'
          and (not new.data ? 'receipt'
-              or (new.data ->> 'receipt') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$'),
+              or (new.data ->> 'receipt') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$')
+         -- Aziendale: un'etichetta delle sole spese, salvata solo quando è vera.
+         and (not new.data ? 'business' or ((new.data -> 'business') = 'true'::jsonb and (new.data ->> 'type') = 'spesa')),
          false
        ) then
       raise exception 'invalid_expense' using errcode = '22023';

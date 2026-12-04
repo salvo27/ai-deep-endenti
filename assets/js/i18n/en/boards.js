@@ -461,6 +461,7 @@ export const boards = {
         date: { label: 'Date' },
         paid_by: { label: 'Paid by' },
         category: { label: 'Category' },
+        business: { label: 'Business expense' },
         note: { label: 'Note' },
         receipt: { label: 'Receipt' },
       },

@@ -1,4 +1,4 @@
-import { test, before, beforeEach, afterEach } from 'node:test';
+import { test, describe, it, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDom, flush, text, byText, typeInto } from '../setup/dom.mjs';
 import { ADVISOR, ME, OTHER, XSS, item, members } from '../setup/fixtures.mjs';
@@ -364,4 +364,174 @@ test('the bell announces new expenses and refunds with their group and links to 
   assert.equal(created.text, 'Bruno ha creato il gruppo di spese «Costi della startup»');
   assert.equal(created.href, `#/spese/${G}`);
   assert.equal(notifications.describeRevision({ ...rev(M.domain, 'Dominio'), op: 'update' }), null);
+});
+
+describe('spese aziendali', () => {
+  const SERVER = 'eeeeeeee-1111-4000-8000-000000000004';
+  // La spesa più recente del gruppo: rimborsi ed entrate non contano.
+  const addServer = () =>
+    store.applyItem(
+      item({
+        id: SERVER,
+        kind: 'expense',
+        title: 'Server',
+        data: { group: G, currency: 'EUR', rate: 1, type: 'spesa', amount: 2400, date: '2026-10-11', paid_by: 'a', split: { mode: 'parti', shares: { a: 1, b: 1, e: 1 } }, category: 'software', business: true },
+        created_at: '2026-10-11T10:00:00Z',
+      }),
+    );
+  const businessBox = () => byText(dialog(), 'label', 'Spesa aziendale')?.querySelector('input[type="checkbox"]') || null;
+  const toggle = (box, on) => {
+    box.checked = on;
+    box.dispatchEvent(new Event('change'));
+  };
+  const scopeSelect = () => outlet.querySelector('select[aria-label="Aziendale o personale"]');
+  const options = (select) => [...select.querySelectorAll('option')].map((o) => text(o));
+  const tiles = () => [...outlet.querySelectorAll('.stat')].map((t) => [...t.children].map((c) => text(c)).join(' | '));
+
+  it('in un gruppo senza spese aziendali la casella parte spenta e, accesa, segna la nuova spesa come aziendale', async () => {
+    const calls = [];
+    fakeCreate(calls);
+    await visit(`#/spese/${G}`);
+    byText(outlet.querySelector('.page-actions'), 'button', 'Aggiungi').click();
+    assert.equal(businessBox().checked, false);
+    assert.match(text(dialog()), /Pagata per l'azienda o per il progetto/);
+    toggle(businessBox(), true);
+    typeInto(dialog().querySelector('input[placeholder^="Per esempio"]'), 'Server');
+    typeInto(dialog().querySelector('.exp-amount-input'), '24');
+    footerButton('Aggiungi').click();
+    await flush();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].data.business, true);
+  });
+
+  it('una nuova spesa parte aziendale se lo è la spesa più recente del gruppo, e spenta si salva senza etichetta', async () => {
+    addServer();
+    const calls = [];
+    fakeCreate(calls);
+    await visit(`#/spese/${G}`);
+    byText(outlet.querySelector('.page-actions'), 'button', 'Aggiungi').click();
+    assert.equal(businessBox().checked, true);
+    toggle(businessBox(), false);
+    typeInto(dialog().querySelector('input[placeholder^="Per esempio"]'), 'Pizza');
+    typeInto(dialog().querySelector('.exp-amount-input'), '30');
+    footerButton('Aggiungi').click();
+    await flush();
+    assert.equal(calls.length, 1);
+    assert.equal(Object.hasOwn(calls[0].data, 'business'), false);
+  });
+
+  for (const type of ['Rimborso', 'Entrata']) {
+    it(`un movimento di tipo ${type} non ha la casella e non si salva mai come aziendale`, async () => {
+      addServer();
+      const calls = [];
+      fakeCreate(calls);
+      await visit(`#/spese/${G}`);
+      byText(outlet.querySelector('.page-actions'), 'button', 'Aggiungi').click();
+      assert.equal(businessBox().checked, true);
+      byText(dialog(), 'button', type).click();
+      assert.equal(businessBox(), null);
+      if (type === 'Entrata') typeInto(dialog().querySelector('input[placeholder^="Per esempio"]'), 'Premio');
+      typeInto(dialog().querySelector('.exp-amount-input'), '10');
+      footerButton('Aggiungi').click();
+      await flush();
+      assert.equal(calls.length, 1);
+      assert.equal(Object.hasOwn(calls[0].data, 'business'), false);
+    });
+  }
+
+  it('modificare una spesa aziendale mostra la casella accesa e la tiene', async () => {
+    addServer();
+    const saved = [];
+    api.saveItem = async (args) => {
+      saved.push(args);
+      return { status: 'ok', item: { ...store.getItem(args.id), ...args.snapshot, version: 2 } };
+    };
+    await visit(`#/spese/${G}?movimento=${SERVER}`);
+    assert.equal(businessBox().checked, true);
+    footerButton('Salva').click();
+    await flush();
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].snapshot.data.business, true);
+  });
+
+  it('aprire una spesa personale non la rende aziendale, anche se la più recente del gruppo lo è', async () => {
+    addServer();
+    const saved = [];
+    api.saveItem = async (args) => {
+      saved.push(args);
+      return { status: 'ok', item: { ...store.getItem(args.id), ...args.snapshot, version: 2 } };
+    };
+    await visit(`#/spese/${G}?movimento=${M.domain}`);
+    assert.equal(businessBox().checked, false);
+    footerButton('Salva').click();
+    await flush();
+    assert.equal(saved.length, 1);
+    assert.equal(Object.hasOwn(saved[0].snapshot.data, 'business'), false);
+  });
+
+  it('se l unica spesa aziendale diventa personale il filtro sparisce e la lista torna completa', async () => {
+    addServer();
+    await visit(`#/spese/${G}`);
+    choose(scopeSelect(), 'business');
+    assert.deepEqual(rowIds(), [SERVER]);
+    const server = store.getItem(SERVER);
+    const { business, ...personal } = server.data;
+    assert.equal(business, true);
+    store.applyItem({ ...server, data: personal, version: 2 });
+    await flush();
+    assert.equal(scopeSelect(), null);
+    assert.deepEqual(rowIds(), [M.refund, SERVER, M.dinner, M.domain]);
+  });
+
+  it('il filtro compare solo con almeno una spesa aziendale e separa aziendali e personali', async () => {
+    await visit(`#/spese/${G}`);
+    assert.equal(scopeSelect(), null);
+    addServer();
+    await visit(`#/spese/${G}`);
+    assert.deepEqual(options(scopeSelect()), ['Aziendali e personali', 'Solo aziendali', 'Solo personali']);
+    choose(scopeSelect(), 'business');
+    assert.deepEqual(rowIds(), [SERVER]);
+    choose(scopeSelect(), 'personal');
+    assert.deepEqual(rowIds(), [M.dinner, M.domain]);
+    choose(scopeSelect(), '');
+    assert.deepEqual(rowIds(), [M.refund, SERVER, M.dinner, M.domain]);
+  });
+
+  it('nella lista una spesa aziendale lo dice accanto alla categoria', async () => {
+    addServer();
+    await visit(`#/spese/${G}`);
+    assert.match(text(outlet.querySelector(`.exp-row[data-id="${SERVER}"]`)), /Pagato da Anna · Software e servizi online · aziendale/);
+    assert.doesNotMatch(text(outlet.querySelector(`.exp-row[data-id="${M.domain}"]`)), /aziendale/);
+  });
+
+  it('le statistiche separano aziendali e personali solo quando c è almeno una spesa aziendale', async () => {
+    await visit(`#/spese/${G}/statistiche`);
+    assert.equal(tiles().length, 4);
+    assert.equal(outlet.querySelector('.stats.exp-stats-split'), null);
+    addServer();
+    await visit(`#/spese/${G}/statistiche`);
+    assert.deepEqual(tiles().slice(0, 3), [
+      'Totale spese | 108,00 € | 3 spese',
+      'Spese aziendali | 24,00 € | 1 spesa · 22% del totale',
+      'Spese personali | 84,00 € | 2 spese · 78% del totale',
+    ]);
+    // Sei riquadri: tre per riga, così nessuna riga resta mezza vuota.
+    assert.ok(outlet.querySelector('.stats.exp-stats-split'));
+  });
+
+  it('chi non può modificare vede nel dettaglio se una spesa è aziendale', async () => {
+    addServer();
+    store.state.user = { id: ADVISOR };
+    store.setMembers(members());
+    await visit(`#/spese/${G}`);
+    const details = () => Object.fromEntries([...dialog().querySelectorAll('dt')].map((dt) => [text(dt), text(dt.nextElementSibling)]));
+    byText(outlet, 'button', 'Server').click();
+    assert.equal(details()['Spesa aziendale'], 'Sì');
+    dialog().remove();
+    byText(outlet, 'button', 'Dominio').click();
+    assert.equal(details()['Spesa aziendale'], 'No');
+    dialog().remove();
+    byText(outlet, 'button', 'Rimborso').click();
+    assert.equal(Object.hasOwn(details(), 'Spesa aziendale'), false);
+  });
 });

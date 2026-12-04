@@ -203,3 +203,10 @@ test('un evento non appartiene mai a un idea, chiede un nome, un giorno e chi pa
   assert.equal(schema.routeFor({ kind: 'event', id: IDEA }), `#/elemento/${IDEA}`);
   assert.ok(schema.BOARD_KINDS.includes('event') && !schema.IDEA_CHILD_KINDS.includes('event'));
 });
+
+test('the business label of an expense reads as a yes or no question in the history', () => {
+  assert.equal(schema.describePath('expense', 'data.business'), 'Spesa aziendale');
+  assert.equal(schema.formatValue('expense', 'data.business', true), 'sì');
+  assert.deepEqual(schema.sanitizeSnapshot('expense', { title: 'Server', data: { type: 'spesa', business: true } }).data.business, true);
+  assert.equal(schema.sanitizeSnapshot('expense', { title: 'Rimborso', data: { type: 'rimborso', business: true } }).data.business, undefined);
+});

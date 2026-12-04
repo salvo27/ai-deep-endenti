@@ -62,7 +62,7 @@ const movement = (n, title, data) =>
   item({ id: `ffffffff-1111-4000-8000-00000000000${n}`, kind: 'expense', title, data: { group: EXPENSES, currency: 'EUR', rate: 1, ...data } });
 const expenses = [
   item({ id: EXPENSES, kind: 'expensegroup', title: 'Costi della startup', data: { currency: 'EUR', people: expensePeople } }),
-  movement(1, 'Dominio e hosting per un anno', { type: 'spesa', amount: 14990, date: day(40), paid_by: 'a', split: { mode: 'parti', shares: { a: 1, b: 1, e: 1 } }, category: 'software' }),
+  movement(1, 'Dominio e hosting per un anno', { type: 'spesa', amount: 14990, date: day(40), paid_by: 'a', split: { mode: 'parti', shares: { a: 1, b: 1, e: 1 } }, category: 'software', business: true }),
   movement(2, 'Cena con il mentor', { type: 'spesa', amount: 9600, currency: 'USD', rate: 0.9, date: day(12), paid_by: 'b', split: { mode: 'quote', shares: { a: 1, b: 2 } }, category: 'pasti', note: 'Pagata con la carta di Bruno' }),
   movement(3, 'Biglietti per la fiera', { type: 'spesa', amount: 12000, date: day(5), paid_by: 'e', split: { mode: 'importi', shares: { a: 4000, b: 4000, e: 4000 } }, category: 'eventi' }),
   movement(4, 'Rimborso', { type: 'rimborso', amount: 2500, date: day(3), paid_by: 'b', split: { mode: 'parti', shares: { a: 1 } } }),

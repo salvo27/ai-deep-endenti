@@ -2592,6 +2592,17 @@ begin
   perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"split":{"mode":"tutti","shares":{}}}'), 'invalid_expense', '22023');
   perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"split":{"mode":"parti","shares":[]}}'), 'invalid_expense', '22023');
   perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"receipt":"https://altro.example/x.jpg"}'), 'invalid_expense', '22023');
+  -- L'etichetta aziendale: solo true e solo su una spesa. La spesa di prova si annulla, così i conteggi che seguono non cambiano.
+  begin
+    assert (public.create_item(test.p(), 'expense', 'Server', null, v_move || '{"business":true}')).data -> 'business' = 'true'::jsonb, 'spesa aziendale non salvata';
+    raise exception 'annulla la spesa di prova' using errcode = 'ZZ001';
+  exception when sqlstate 'ZZ001' then
+    null;
+  end;
+  perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"business":false}'), 'invalid_expense', '22023');
+  perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"business":"true"}'), 'invalid_expense', '22023');
+  perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"type":"rimborso","business":true}'), 'invalid_expense', '22023');
+  perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"type":"entrata","business":true}'), 'invalid_expense', '22023');
   perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || jsonb_build_object('group', current_setting('test.idea'))), 'expense_group_not_found', 'P0002');
   perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move - 'group'), 'expense_group_not_found', 'P0002');
   perform test.expect_error(format($q$select public.create_item(test.p(), 'expense', 'X', null, %L)$q$, v_move || '{"group":"non-un-uuid"}'), 'expense_group_not_found', 'P0002');

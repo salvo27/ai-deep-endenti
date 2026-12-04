@@ -23,6 +23,7 @@ import {
   ibanValid,
   inGroupCurrency,
   involves,
+  lastBusiness,
   looksLikeIban,
   movementEffects,
   movementShares,
@@ -34,6 +35,7 @@ import {
   rateText,
   sanitizeExpense,
   sanitizeExpenseGroup,
+  scopeShares,
   settleUp,
   sortMovements,
   typeLabel,
@@ -359,6 +361,7 @@ function movementDetails(group, m) {
       ? [t.movement.to, personName(group, Object.keys(d.split.shares)[0])]
       : [t.movement.splitBetween, [...shares].map(([id, value]) => `${personName(group, id)} ${fmtAmount(value, cur)}`).join(', ')],
     d.type === SPESA ? [t.movement.category, categoryLabel(d.category)] : null,
+    d.type === SPESA ? [t.movement.business, d.business === true ? t.movement.yes : t.movement.no] : null,
     d.note ? [t.movement.note, d.note] : null,
   ].filter(Boolean);
   return h(
@@ -388,6 +391,7 @@ function openMovementDialog(group, movement, { onSaved } = {}) {
         paid_by: me?.id || people[0]?.id,
         split: { mode: 'parti', shares: Object.fromEntries(people.map((p) => [p.id, 1])) },
         category: 'altro',
+        business: lastBusiness(movementsOf(group.id)),
       };
   // Per i rimborsi chi riceve sta nella divisione; ricordata a parte per non perderla cambiando tipo.
   let receiver = draft.type === 'rimborso' ? Object.keys(draft.split.shares)[0] : people.find((p) => p.id !== draft.paid_by)?.id;
@@ -425,6 +429,7 @@ function openMovementDialog(group, movement, { onSaved } = {}) {
   const receiverHost = h('div');
   const splitHost = h('div', { class: 'exp-split' });
   const categoryHost = h('div');
+  const businessHost = h('div');
   const receiptHost = h('div', { class: 'exp-receipt' });
 
   const amountMinor = () => parseAmount(amount.value, draft.currency);
@@ -645,8 +650,23 @@ function openMovementDialog(group, movement, { onSaved } = {}) {
           ),
         ),
       );
+      mount(
+        businessHost,
+        h(
+          'div',
+          { class: 'field exp-business' },
+          h(
+            'label',
+            { class: 'check' },
+            h('input', { type: 'checkbox', checked: draft.business === true, onChange: (e) => { draft.business = e.target.checked; } }),
+            h('span', null, t.movement.business),
+          ),
+          h('span', { class: 'field-help' }, t.movement.businessHelp),
+        ),
+      );
     } else {
       mount(categoryHost);
+      mount(businessHost);
     }
   }
 
@@ -730,6 +750,7 @@ function openMovementDialog(group, movement, { onSaved } = {}) {
       receiverHost,
       h('div', { class: 'is-wide' }, splitHost),
       categoryHost,
+      businessHost,
       h('label', { class: 'field is-wide' }, h('span', { class: 'field-label' }, t.movement.note), note),
       h('div', { class: 'is-wide' }, receiptHost),
     ),
@@ -790,10 +811,14 @@ function openMovementDialog(group, movement, { onSaved } = {}) {
 function movementsTab(group, movements, me, filters, { writable }) {
   const cur = group.data.currency;
   const listHost = h('div', { class: 'exp-list-host' });
+  // Il filtro aziendale o personale serve solo se c'è almeno una spesa aziendale; senza, non resta attivo di nascosto.
+  const hasBusiness = movements.some((m) => m.data.type === SPESA && m.data.business === true);
+  if (!hasBusiness) filters.scope = '';
   const matches = (m) => {
     const d = m.data;
     if (filters.type && d.type !== filters.type) return false;
     if (filters.category && (d.type !== SPESA || d.category !== filters.category)) return false;
+    if (filters.scope && (d.type !== SPESA || (filters.scope === 'business') !== (d.business === true))) return false;
     if (filters.person && !involves(m, filters.person)) return false;
     const q = filters.text.trim().toLowerCase();
     return !q || m.title.toLowerCase().includes(q) || String(d.note || '').toLowerCase().includes(q);
@@ -810,7 +835,18 @@ function movementsTab(group, movements, me, filters, { writable }) {
         'div',
         { class: 'exp-main' },
         h('button', { type: 'button', class: 'link-btn exp-title', onClick: () => openMovementDialog(group, m) }, m.title),
-        h('div', { class: 'muted small' }, [whoLine(group, m), d.type === SPESA ? categoryLabel(d.category) : null, d.receipt ? t.movements.withReceipt : null].filter(Boolean).join(' · ')),
+        h(
+          'div',
+          { class: 'muted small' },
+          [
+            whoLine(group, m),
+            d.type === SPESA ? categoryLabel(d.category) : null,
+            d.type === SPESA && d.business === true ? t.movements.business : null,
+            d.receipt ? t.movements.withReceipt : null,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        ),
       ),
       h(
         'div',
@@ -880,6 +916,9 @@ function movementsTab(group, movements, me, filters, { writable }) {
           select(t.movements.type, 'type', MOVEMENT_TYPES.map(([key]) => [key, t.typeFilters[key]]), t.movements.allTypes),
           select(t.movements.person, 'person', groupPeople(group).map((p) => [p.id, t.movements.involves(p.name)]), t.movements.anyone),
           select(t.movements.category, 'category', EXPENSE_CATEGORIES, t.movements.allCategories),
+          hasBusiness
+            ? select(t.movements.scope, 'scope', [['business', t.movements.businessOnly], ['personal', t.movements.personalOnly]], t.movements.allScopes)
+            : null,
         )
       : null,
     listHost,
@@ -1060,13 +1099,18 @@ function statsTab(group, movements, me) {
   const balances = groupBalances(group, movements);
   const maxPaid = Math.max(1, ...[...balances.values()].map((r) => r.paid));
   const tile = (label, value, note) => h('div', { class: 'stat' }, h('span', null, label), h('strong', null, value), note ? h('span', { class: 'small' }, note) : null);
+  const shares = scopeShares(stats);
+  const scopeTile = (label, scope, share) => tile(label, fmtAmount(scope.total, cur), [t.stats.expenses(scope.count), t.stats.ofTotal(share)].join(' · '));
   return h(
     'div',
     { class: 'exp-stats' },
     h(
       'div',
-      { class: 'stats' },
+      { class: ['stats', stats.business.count && 'exp-stats-split'] },
       tile(t.stats.total, fmtAmount(stats.total, cur), t.stats.expenses(stats.count)),
+      // Aziendali e personali solo se il gruppo ne ha almeno una aziendale: altrimenti ripeterebbero il totale.
+      stats.business.count ? scopeTile(t.stats.business, stats.business, shares.business) : null,
+      stats.business.count ? scopeTile(t.stats.personal, stats.personal, shares.personal) : null,
       me ? tile(t.stats.mine, fmtAmount(stats.mine, cur), stats.total ? t.stats.ofTotal(Math.round((stats.mine / stats.total) * 100)) : null) : null,
       tile(t.stats.perPerson, fmtAmount(stats.perPerson, cur), t.stats.people(groupPeople(group).length)),
       tile(t.stats.income, fmtAmount(stats.income, cur), stats.income ? t.stats.incomeTaken : t.stats.none),
@@ -1180,7 +1224,7 @@ function mySummary(group, movements, me) {
 export function expenseGroupView(outlet, params, query) {
   const tab = TAB_KEYS.includes(params.tab) ? params.tab : MOVEMENTS_TAB;
   const writable = canWrite();
-  const filters = { text: '', type: '', person: '', category: '' };
+  const filters = { text: '', type: '', person: '', category: '', scope: '' };
   let pendingOpen = query?.get('movimento') || null;
   let editing = false;
 

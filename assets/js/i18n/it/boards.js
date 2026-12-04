@@ -472,6 +472,7 @@ export const boards = {
         date: { label: 'Data' },
         paid_by: { label: 'Pagato da' },
         category: { label: 'Categoria' },
+        business: { label: 'Spesa aziendale' },
         note: { label: 'Nota' },
         receipt: { label: 'Scontrino' },
       },

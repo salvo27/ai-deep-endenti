@@ -488,6 +488,7 @@ export const KINDS = {
       expenseField('date', 'date'),
       expenseField('paid_by', 'text'),
       expenseField('category', 'select', { options: EXPENSE_CATEGORIES }),
+      expenseField('business', 'boolean'),
       expenseField('note'),
       expenseField('receipt', 'image'),
     ],

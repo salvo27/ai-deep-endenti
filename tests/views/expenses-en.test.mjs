@@ -316,8 +316,8 @@ describe('movimenti di un gruppo in inglese', () => {
       assert.equal(names[0], `expenses-startup-costs-${format.dayKey(new Date())}.csv`);
       const lines = (await blobs[0].text()).replace(/^﻿/, '').split('\r\n');
       // The comma splits the columns, as an English spreadsheet expects.
-      assert.equal(lines[0], 'Date,Type,Description,Category,Amount,Currency,Rate,Amount in EUR,Paid by,Split between,Note');
-      assert.equal(lines[2], '2026-10-10,Expense,Dinner with the mentor,Meals and drinks,60.00,USD,0.9,54.00,Bruno,Anna 27.00; Bruno 27.00,');
+      assert.equal(lines[0], 'Date,Type,Description,Category,Business,Amount,Currency,Rate,Amount in EUR,Paid by,Split between,Note');
+      assert.equal(lines[2], '2026-10-10,Expense,Dinner with the mentor,Meals and drinks,No,60.00,USD,0.9,54.00,Bruno,Anna 27.00; Bruno 27.00,');
     } finally {
       URL.createObjectURL = saved.create;
       URL.revokeObjectURL = saved.revoke;
@@ -715,6 +715,7 @@ describe('sola lettura e gruppi mancanti in inglese', () => {
       'Paid by': 'Bruno',
       'Split between': 'Anna €27.00, Bruno €27.00',
       Category: 'Meals and drinks',
+      'Business expense': 'No',
     });
     assert.ok(named(dialog(), 'a', 'History of changes'));
     assert.deepEqual(footer(), ['Close']);
@@ -748,5 +749,57 @@ describe('sola lettura e gruppi mancanti in inglese', () => {
     assert.deepEqual(leftovers(outlet), []);
     await visit(`#/spese/${ARCHIVED}`);
     assert.match(text(outlet.querySelector('.empty')), /^This group is in the trash: restore it from there to see it\./);
+  });
+});
+
+describe('spese aziendali in inglese', () => {
+  const SERVER = 'eeeeeeee-1111-4000-8000-000000000004';
+  const addServer = () =>
+    store.applyItem(
+      item({
+        id: SERVER,
+        kind: 'expense',
+        title: 'Server',
+        data: { group: G, currency: 'EUR', rate: 1, type: 'spesa', amount: 2400, date: '2026-10-11', paid_by: 'a', split: { mode: 'parti', shares: { a: 1, b: 1, e: 1 } }, category: 'software', business: true },
+        created_at: '2026-10-11T10:00:00Z',
+      }),
+    );
+
+  it('la casella, il suo aiuto e la riga della lista sono in inglese', async () => {
+    addServer();
+    await visit(`#/spese/${G}`);
+    assert.match(row(SERVER), /Paid by Anna · Software and online services · business/);
+    buttonNamed(outlet.querySelector('.page-actions'), 'Add').click();
+    const d = dialog();
+    const box = named(d, 'label', 'Business expense');
+    assert.ok(box?.querySelector('input[type="checkbox"]').checked);
+    assert.match(text(d), /Paid for the company or the project\. It counts separately in the statistics; balances and the split stay the same\./);
+    assert.deepEqual(leftovers(d), []);
+  });
+
+  it('il filtro e le statistiche dicono business e personal', async () => {
+    addServer();
+    await visit(`#/spese/${G}`);
+    const select = outlet.querySelector('select[aria-label="Business or personal"]');
+    assert.deepEqual(options(select), ['Business and personal', 'Business only', 'Personal only']);
+    assert.deepEqual(leftovers(outlet), []);
+    await visit(`#/spese/${G}/statistiche`);
+    const tiles = [...outlet.querySelectorAll('.stat')].map((t) => [...t.children].map((c) => text(c)).join(' | '));
+    assert.deepEqual(tiles.slice(0, 3), [
+      'Total spent | €108.00 | 3 expenses',
+      'Business expenses | €24.00 | 1 expense · 22% of the total',
+      'Personal expenses | €84.00 | 2 expenses · 78% of the total',
+    ]);
+    assert.deepEqual(leftovers(outlet), []);
+  });
+
+  it('chi non può modificare legge Business expense: Yes', async () => {
+    addServer();
+    store.state.user = { id: ADVISOR };
+    store.setMembers(members());
+    await visit(`#/spese/${G}`);
+    buttonNamed(outlet, 'Server').click();
+    const details = Object.fromEntries([...dialog().querySelectorAll('dt')].map((dt) => [text(dt), text(dt.nextElementSibling)]));
+    assert.equal(details['Business expense'], 'Yes');
   });
 });
