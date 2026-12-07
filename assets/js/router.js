@@ -109,12 +109,50 @@ export function canGoBack() {
   return Number.isInteger(history.state?.navIndex) && history.state.navIndex > 0;
 }
 
+// The address of every page of the site this tab has shown, by its place in the history (navIndex). Only what this tab
+// saw is known: after a reload the earlier pages are not, and whoever asks falls back to a plain navigation.
+const seen = new Map();
+
+/** The address (path and query) of the page `steps` places back in the history, if this tab showed it; otherwise null. */
+export function keyBack(steps) {
+  const index = history.state?.navIndex;
+  if (!Number.isInteger(index) || !Number.isInteger(steps) || steps < 1 || index - steps < 0) return null;
+  return seen.get(index - steps) ?? null;
+}
+
+// A page to show in place of an earlier entry of the history once «Indietro» has reached it (see returnTo).
+let pendingReturn = null;
+
+/**
+ * Goes `steps` pages back in the history and shows `path` there, so that the pages in between (a form, a page reached
+ * from it) are no longer behind «Indietro». With no steps to take, or not enough history, `path` replaces the open page.
+ */
+export function returnTo(steps, path) {
+  const index = history.state?.navIndex;
+  if (Number.isInteger(steps) && steps > 0 && Number.isInteger(index) && index - steps >= 0) {
+    pendingReturn = { navIndex: index - steps, path };
+    history.go(-steps);
+    return undefined;
+  }
+  return navigate(path, { replace: true });
+}
+
 export function goBack(fallback) {
   if (canGoBack()) history.back();
   else if (fallback) location.hash = fallback.replace(/^#/, '');
 }
 
 export async function render(hash = location.hash) {
+  if (pendingReturn) {
+    const target = pendingReturn;
+    pendingReturn = null;
+    // Only the entry that returnTo went back to takes the new address; anything else (another tab of the history
+    // reached meanwhile) shows as it is.
+    if (history.state?.navIndex === target.navIndex) {
+      history.replaceState(history.state, '', `#${target.path}`);
+      hash = `#${target.path}`;
+    }
+  }
   if (intercept) {
     hash = intercept(hash);
     if (hash === null) return;
@@ -141,6 +179,7 @@ export async function render(hash = location.hash) {
   markHistory();
   current.cleanup?.();
   current = { path, key, cleanup: null };
+  seen.set(navIndex, key);
   outlet.replaceChildren();
   outlet.scrollTop = 0;
   const view = found ? found.route.view : notFound;
@@ -189,6 +228,7 @@ export function replaceCurrent(path) {
   const parsed = parseHash(`#${path}`);
   current.path = parsed.path;
   current.key = parsed.query.toString() ? `${parsed.path}?${parsed.query}` : parsed.path;
+  if (Number.isInteger(history.state?.navIndex)) seen.set(history.state.navIndex, current.key);
 }
 
 export function navigate(path, { replace = false } = {}) {
@@ -206,4 +246,6 @@ export function stopRouter() {
   current = { path: null, key: null, cleanup: null };
   leaveGuard = null;
   intercept = null;
+  pendingReturn = null;
+  seen.clear();
 }

@@ -114,8 +114,9 @@ const timesheets = [
   timesheet(12, ADVISOR, -1, { pledge: 120, entries: [row('c1', 'mer', 17, 18, 'altro', 'Revisione del pitch')] }),
 ];
 
-// Agenda events: tomorrow a long team event with a long web address and a single person's exam, the day after an
-// all-day deadline, and next week the events of fixtures.mjs (a team call, an exam, a fair over three days).
+// Agenda events: tomorrow a long team event with a long web address, a single person's exam and a quarter of an hour
+// call with a long title, the day after an all-day deadline, and next week the events of fixtures.mjs (a team call, an
+// exam, a fair over three days).
 const event = (n, title, data, over) => item({ id: `e0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, kind: 'event', title, data, ...over });
 const events = [
   event(10, 'Presentazione al comitato del bando regionale, con un titolo piuttosto lungo per vedere come va a capo', {
@@ -128,6 +129,7 @@ const events = [
   }),
   event(11, 'Esame di Statistica', { date: day(-1), start: 540, end: 660, participants: [OTHER], place: 'Aula Magna, edificio centrale, secondo piano' }, { created_by: OTHER, updated_by: OTHER }),
   event(12, 'Consegna del bando', { date: day(-2), participants: [ME] }),
+  event(13, 'Chiamata veloce con il fornitore delle schede per il reparto', { date: day(-1), start: 720, end: 735, participants: [ME] }),
   ...eventItems({ monday: addDays(monday, 7) }),
 ];
 

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { setupDom, flush, text, byText } from '../setup/dom.mjs';
 import { ADVISOR, IDS, ME, OTHER, PROJECT, XSS, item, members, shiftDay } from '../setup/fixtures.mjs';
 
-// The Agenda tab of the Squadra page: the events of the next 28 days, grouped by day. Time stands still on Thursday
-// 10 December 2026 at 10:00 (local time), so the days have their names here and not worked out by the site.
+// The Agenda tab of the Squadra page in its Elenco view: the events of the next 28 days, grouped by day. Time stands
+// still on Thursday 10 December 2026 at 10:00 in Italy (09:00 UTC), whatever the zone of the computer, so the days have
+// their names here and not worked out by the site. The other views are in agenda-calendar.test.mjs.
 let api;
 let store;
 let router;
@@ -12,10 +13,11 @@ let app;
 let original;
 let outlet;
 
-const NOW = new Date(2026, 11, 10, 10, 0, 0);
+const NOW = new Date(Date.UTC(2026, 11, 10, 9, 0, 0));
 const TODAY = '2026-12-10';
-const AGENDA = '#/squadra/agenda';
-const MINE = '#/squadra/agenda?vista=miei';
+const TAB = '#/squadra/agenda';
+const AGENDA = '#/squadra/agenda?modo=elenco';
+const MINE = '#/squadra/agenda?vista=miei&modo=elenco';
 const GONE = '00000000-0000-4000-8000-0000000000ff';
 
 const ID = {
@@ -95,7 +97,7 @@ const asRole = (role) => store.setMembers(members().map((m) => (m.user_id === ME
 
 describe('scheda Agenda della pagina Squadra', () => {
   it('sta prima di Disponibilità e si apre su #/squadra/agenda', async () => {
-    await visit(AGENDA);
+    await visit(TAB);
     const tabs = [...outlet.querySelectorAll('.tabs:not(.subtabs) .tab')];
     assert.deepEqual(tabs.map(text), ['Team Canvas', 'Divisione delle quote', 'Agenda', 'Disponibilità', 'Ore lavorate']);
     assert.deepEqual(tabs.map((a) => a.getAttribute('href')), ['#/squadra/canvas', '#/squadra/quote', '#/squadra/agenda', '#/squadra/disponibilita', '#/squadra/ore']);
@@ -105,16 +107,25 @@ describe('scheda Agenda della pagina Squadra', () => {
     assert.equal(text(outlet.querySelector('h1')), 'Squadra');
   });
 
-  it('spiega che gli eventi li vedono tutti e manda le cose private nei propri impegni', async () => {
-    const body = await visit(AGENDA);
-    assert.match(body, /Gli eventi del progetto nei prossimi 28 giorni\. Li vedono tutti, advisor compresi, e restano nello storico anche se annullati\./);
-    const link = byText(outlet, '.tab-body a', 'Per le cose private');
-    assert.equal(text(link), 'Per le cose private segna solo l\'ora nei tuoi impegni');
-    assert.equal(link.getAttribute('href'), '#/squadra/disponibilita?vista=miei');
-  });
+  for (const hash of [TAB, AGENDA, '#/squadra/agenda?modo=mese']) {
+    it(`in ${hash} spiega che gli eventi li vedono tutti e manda le cose private nei propri impegni`, async () => {
+      const body = await visit(hash);
+      assert.match(body, /Gli eventi del progetto\. Li vedono tutti, advisor compresi, e restano nello storico anche se annullati\./);
+      const link = byText(outlet, '.tab-body a', 'Per le cose private');
+      assert.equal(text(link), 'Per le cose private segna solo l\'ora nei tuoi impegni');
+      assert.equal(link.getAttribute('href'), '#/squadra/disponibilita?vista=miei');
+    });
+  }
 });
 
 describe('eventi dei prossimi 28 giorni, per giorno', () => {
+  it('l Elenco parte da oggi e mostra i 28 giorni come periodo', async () => {
+    const body = await visit(AGENDA);
+    assert.equal(outlet.querySelector('.ag-view').dataset.view, 'elenco');
+    assert.equal(text(outlet.querySelector('.ag-period')), '10 dic 2026 - 6 gen 2027');
+    assert.match(body, /Nessun evento nei prossimi 28 giorni\./);
+  });
+
   it('raggruppa per giorno con Oggi, Domani e poi giorno della settimana e data, solo i giorni con eventi', async () => {
     sample();
     await visit(AGENDA);
@@ -326,7 +337,7 @@ describe('filtro Tutti / Solo i miei', () => {
 
   it('le due viste sono link che sostituiscono la voce della cronologia, con quella aperta segnata', async () => {
     await visit(MINE);
-    const nav = outlet.querySelector('nav.subtabs');
+    const nav = outlet.querySelector('nav.ag-filter');
     assert.equal(nav.getAttribute('aria-label'), 'Vista');
     const tabs = [...nav.querySelectorAll('.tab')];
     assert.deepEqual(tabs.map(text), ['Tutti', 'Solo i miei']);
@@ -334,13 +345,13 @@ describe('filtro Tutti / Solo i miei', () => {
     assert.ok(tabs.every((a) => a.hasAttribute('data-replace')));
     assert.equal(text(nav.querySelector('.is-active')), 'Solo i miei');
     await visit(AGENDA);
-    assert.equal(text(outlet.querySelector('nav.subtabs .is-active')), 'Tutti');
+    assert.equal(text(outlet.querySelector('nav.ag-filter .is-active')), 'Tutti');
   });
 
   it('una vista sconosciuta mostra tutti gli eventi', async () => {
     sample();
-    await visit('#/squadra/agenda?vista=altro');
-    assert.equal(text(outlet.querySelector('nav.subtabs .is-active')), 'Tutti');
+    await visit('#/squadra/agenda?vista=altro&modo=elenco');
+    assert.equal(text(outlet.querySelector('nav.ag-filter .is-active')), 'Tutti');
     assert.ok(allTitles().includes('Esame di Analisi'));
   });
 });
@@ -362,9 +373,13 @@ describe('pulsante Nuovo evento', () => {
     });
   }
 
-  it('c è anche nella vista «Solo i miei» e nella pagina vuota', async () => {
+  it('c è anche nella vista «Solo i miei», nella pagina vuota e in ogni vista del calendario', async () => {
     await visit(MINE);
     assert.ok(newButton());
+    for (const modo of ['settimana', 'mese', 'giorno']) {
+      await visit(`${TAB}?modo=${modo}`);
+      assert.equal(newButton().getAttribute('href'), '#/nuovo/event', modo);
+    }
   });
 });
 

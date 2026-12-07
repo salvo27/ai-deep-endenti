@@ -15,11 +15,13 @@ let app;
 let original;
 let outlet;
 
-// Thursday 10 December 2026 at 10:00, local time.
-const NOW = new Date(2026, 11, 10, 10, 0, 0);
+// Thursday 10 December 2026 at 10:00 in Italy (09:00 UTC). The list is the Elenco view; the others are in
+// agenda-calendar-en.test.mjs.
+const NOW = new Date(Date.UTC(2026, 11, 10, 9, 0, 0));
 const TODAY = '2026-12-10';
-const AGENDA = '#/squadra/agenda';
-const MINE = '#/squadra/agenda?vista=miei';
+const TAB = '#/squadra/agenda';
+const AGENDA = '#/squadra/agenda?modo=elenco';
+const MINE = '#/squadra/agenda?vista=miei&modo=elenco';
 const GONE = '00000000-0000-4000-8000-0000000000ff';
 const ID = {
   team: 'e0000000-0000-4000-8000-000000000001',
@@ -87,7 +89,7 @@ const whenOf = (id) => [...outlet.querySelectorAll('.ag-event')].filter((el) => 
 
 describe('agenda in inglese', () => {
   it('la scheda si chiama Calendar, prima di Availability, con indirizzo invariato', async () => {
-    await visit(AGENDA);
+    await visit(TAB);
     const tabs = [...outlet.querySelectorAll('.tabs:not(.subtabs) .tab')];
     assert.deepEqual(tabs.map(text), ['Team Canvas', 'Equity split', 'Calendar', 'Availability', 'Hours worked']);
     assert.equal(tabs[2].getAttribute('href'), '#/squadra/agenda');
@@ -98,7 +100,8 @@ describe('agenda in inglese', () => {
     sample();
     const body = await visit(AGENDA);
     assert.deepEqual(dayTitles(), ['Today', 'Tomorrow', 'Saturday 12 Dec', 'Sunday 13 Dec', 'Monday 14 Dec', 'Tuesday 15 Dec']);
-    assert.match(body, /The project's events in the next 28 days\. Everyone sees them, advisors included, and they stay in the history even when cancelled\./);
+    assert.match(body, /The project's events\. Everyone sees them, advisors included, and they stay in the history even when cancelled\./);
+    assert.equal(text(outlet.querySelector('.ag-period')), '10 Dec 2026 - 6 Jan 2027');
     assert.equal(byText(outlet, '.tab-body a', 'private').getAttribute('href'), '#/squadra/disponibilita?vista=miei');
     assert.match(body, /For private things, just mark the hour in your busy hours/);
     assert.deepEqual(whenOf(ID.team), ['18:00-19:00']);
@@ -108,7 +111,7 @@ describe('agenda in inglese', () => {
     assert.equal(outlet.querySelector('.ag-team .ag-people').getAttribute('aria-label'), 'Participants');
     assert.deepEqual([...outlet.querySelectorAll('.ag-place')].map(text), ['Place: https://meet.example.com/north', 'Place: Room 3']);
     assert.equal(byText(outlet, '.page-actions a', 'New event').getAttribute('href'), '#/nuovo/event');
-    const nav = outlet.querySelector('nav.subtabs');
+    const nav = outlet.querySelector('nav.ag-filter');
     assert.equal(nav.getAttribute('aria-label'), 'View');
     assert.deepEqual([...nav.querySelectorAll('.tab')].map(text), ['All', 'Only mine']);
     assert.deepEqual(leftovers(outlet), []);
@@ -117,7 +120,7 @@ describe('agenda in inglese', () => {
   it('«Solo i miei» e le pagine vuote parlano inglese', async () => {
     sample();
     await visit(MINE);
-    assert.equal(text(outlet.querySelector('nav.subtabs .is-active')), 'Only mine');
+    assert.equal(text(outlet.querySelector('nav.ag-filter .is-active')), 'Only mine');
     assert.deepEqual(dayTitles(), ['Today', 'Saturday 12 Dec', 'Sunday 13 Dec', 'Monday 14 Dec']);
     assert.deepEqual(leftovers(outlet), []);
 

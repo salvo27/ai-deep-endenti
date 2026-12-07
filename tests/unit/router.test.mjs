@@ -1,4 +1,4 @@
-import { test, before } from 'node:test';
+import { test, before, describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDom } from '../setup/dom.mjs';
 
@@ -121,4 +121,77 @@ test('the leave guard also asks when only the view in the address changes', asyn
   assert.equal(location.hash, '#/v?vista=miei');
   router.setLeaveGuard(null);
   router.stopRouter();
+});
+
+describe('tornare a una pagina precedente al suo posto nella cronologia', () => {
+  let outlet;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const place = () => history.state?.navIndex;
+  // Pages of the site in this tab, each pushed as a new entry of the history.
+  async function visit(...paths) {
+    for (const path of paths) {
+      router.navigate(path);
+      await settle();
+    }
+  }
+
+  beforeEach(async () => {
+    router.stopRouter();
+    router.clearRoutes();
+    history.replaceState(null, '', '#/a');
+    outlet = document.createElement('main');
+    router.addRoute('/:page', (el, params, query) => (el.textContent = `${params.page} ${query.toString()}`.trim()));
+    await router.startRouter(outlet);
+  });
+
+  afterEach(() => {
+    router.stopRouter();
+    history.replaceState(null, '', '#/');
+  });
+
+  it('keyBack dice l indirizzo delle pagine viste da questa scheda, con i filtri', async () => {
+    await visit('/b?f=1', '/c');
+    assert.equal(router.keyBack(1), '/b?f=1');
+    assert.equal(router.keyBack(2), '/a');
+    assert.equal(router.keyBack(3), null, 'prima della prima pagina del sito non c è niente');
+    assert.equal(router.keyBack(0), null);
+  });
+
+  it('keyBack segue un indirizzo cambiato sul posto (replace)', async () => {
+    await visit('/b?f=1');
+    await router.navigate('/b?f=2', { replace: true });
+    await visit('/c');
+    assert.equal(router.keyBack(1), '/b?f=2');
+  });
+
+  it('due passi indietro: quella pagina mostra il nuovo indirizzo e le due in mezzo non sono più dietro Indietro', async () => {
+    await visit('/b', '/c', '/d');
+    const at = place();
+    router.returnTo(2, '/b?giorno=10');
+    await settle();
+    assert.equal(location.hash, '#/b?giorno=10');
+    assert.equal(outlet.textContent, 'b giorno=10');
+    assert.equal(place(), at - 2);
+    history.back();
+    await settle();
+    assert.equal(location.hash, '#/a', 'Indietro porta alla pagina prima, non a quelle lasciate');
+  });
+
+  it('senza passi l indirizzo prende il posto della pagina aperta, senza voci nuove', async () => {
+    await visit('/b', '/c');
+    const at = place();
+    const length = history.length;
+    await router.returnTo(0, '/d');
+    assert.equal(location.hash, '#/d');
+    assert.equal(place(), at);
+    assert.equal(history.length, length);
+  });
+
+  it('con più passi delle pagine del sito nella scheda si sostituisce la pagina aperta', async () => {
+    await visit('/b');
+    const at = place();
+    await router.returnTo(5, '/d');
+    assert.equal(location.hash, '#/d');
+    assert.equal(place(), at);
+  });
 });

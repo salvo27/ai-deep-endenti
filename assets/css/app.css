@@ -5716,6 +5716,585 @@ button.chat-quote {
   font-size: 0.85rem;
 }
 
+/* Agenda as a calendar: Settimana, Mese, Giorno and Elenco, the period shown and the legend of the colours */
+
+.ag-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.ag-toolbar .tabs {
+  margin: 0;
+}
+
+.ag-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.ag-nav-links {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.ag-nav .ag-prev,
+.ag-nav .ag-next {
+  min-width: 36px;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.ag-period {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.ag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.ag-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ag-swatch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 3px;
+  background: var(--ev-bg);
+  color: var(--ev-fg);
+  font-size: 0.75rem;
+}
+
+.ag-swatch .ag-ev-mark {
+  margin: 0;
+}
+
+/* An event on the grid: the team's in the accent of the theme, one person's in their profile colour, with the black
+   or white text the page chose for it (calendar.js, readableTextOn) */
+.ag-ev {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 1px 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ev-bg, #8a8f98);
+  color: var(--ev-fg, #000000);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ag-ev-team {
+  --ev-bg: var(--primary);
+  --ev-fg: var(--primary-text);
+}
+
+/* Pointed at: a ring in the colour of its text, so the background behind the text, and its contrast, stay the same */
+.ag-ev:hover {
+  box-shadow: inset 0 0 0 2px var(--ev-fg, #000000);
+}
+
+.ag-ev:focus-visible {
+  z-index: 3;
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.ag-ev-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The icon of people of a team event (not only its colour says it), as tall as its text */
+.ag-ev-mark {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.25em;
+  vertical-align: -0.125em;
+  stroke-width: 2.4;
+}
+
+/* Settimana and Giorno: the grid scrolls in its own box (also sideways on a phone), headers and band stay on top and
+   the hours on the left. One hour is --ag-hour tall and every position is in minutes, so a quarter is exact. */
+.ag-cal {
+  --ag-hour: 60px;
+  --ag-gutter: 3.25rem;
+  --ag-col-min: 0px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* What gets the focus in the grid scrolls into view below the sticky headers and right of the hours: --ag-top-h is
+   the height of the headers and of the all-day band, measured by the page (scrollUnderHeads) */
+.ag-scroll {
+  max-height: min(72vh, 760px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: var(--ag-top-h, 0px);
+  scroll-padding-inline-start: var(--ag-gutter);
+}
+
+.ag-grid {
+  min-width: calc(var(--ag-gutter) + var(--days) * var(--ag-col-min));
+}
+
+.ag-row {
+  display: grid;
+  grid-template-columns: var(--ag-gutter) repeat(var(--days), minmax(0, 1fr));
+}
+
+.ag-top {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.ag-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  grid-column: 1;
+  background: var(--surface);
+}
+
+.ag-colhead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 0.3rem 0.1rem;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+a.ag-colhead:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.ag-dn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ag-colhead.is-today {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ag-colhead.is-today .ag-dn {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.ag-band {
+  grid-auto-rows: minmax(20px, auto);
+  padding: 2px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ag-band > .ag-gutter {
+  grid-row: 1 / span var(--rows, 1);
+}
+
+.ag-bar {
+  position: relative;
+  grid-column: var(--col) / span var(--span);
+  grid-row: var(--row);
+  margin: 1px 2px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* «+N altri» in the last row of a full band, under the day it counts */
+.ag-band-more {
+  grid-column: var(--col);
+  grid-row: var(--row);
+  align-self: center;
+  margin: 0 2px;
+  line-height: 16px;
+}
+
+/* A bar cut at the edge of the period: square there, with an arrow pointing to the days not shown */
+.ag-bar.is-before {
+  margin-inline-start: 0;
+  padding-inline-start: 0.9rem;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.ag-bar.is-before::before {
+  content: '‹';
+  position: absolute;
+  inset-inline-start: 0.3rem;
+}
+
+.ag-bar.is-after {
+  margin-inline-end: 0;
+  padding-inline-end: 0.9rem;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.ag-bar.is-after::after {
+  content: '›';
+  position: absolute;
+  inset-inline-end: 0.3rem;
+}
+
+.ag-body {
+  position: relative;
+  height: calc(24 * var(--ag-hour));
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The hour labels sit in the sticky gutter (sticky is their containing block): no position here, or the gutter scrolls away */
+.ag-hour {
+  position: absolute;
+  top: calc(var(--h) * var(--ag-hour));
+  inset-inline-end: 0.4rem;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ag-col {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  background-image: linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 100% var(--ag-hour);
+}
+
+.ag-col.is-today {
+  background-color: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+/* The hours that open a new event (admins and members): invisible until pointed at or focused */
+.ag-slot {
+  position: absolute;
+  top: calc(var(--start) * var(--ag-hour) / 60);
+  inset-inline: 0;
+  height: var(--ag-hour);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ag-slot:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.ag-slot:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.ag-block {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--start) * var(--ag-hour) / 60);
+  left: calc((100% - 6px) * var(--lane) / var(--lanes) + 1px);
+  width: calc((100% - 6px) / var(--lanes) - 1px);
+  height: calc(var(--len) * var(--ag-hour) / 60 - 1px);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+.ag-block:hover {
+  box-shadow: 0 0 0 1px var(--surface), inset 0 0 0 2px var(--ev-fg, #000000);
+}
+
+/* A longer event reads from the top: times, then the title on as many lines as fit */
+.ag-block:not(.is-short) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-block: 2px;
+}
+
+.ag-block:not(.is-short) .ag-ev-title {
+  font-weight: 600;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+/* 15 to 30 minutes: start and title on one line, as tall as the quarter */
+.ag-block.is-short {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding-block: 0;
+  white-space: nowrap;
+}
+
+.ag-block.is-short .ag-ev-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.ag-now {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--now) * var(--ag-hour) / 60);
+  inset-inline: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--danger);
+  pointer-events: none;
+}
+
+.ag-now::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+/* The hours being picked with the mouse */
+.ag-pick {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--start) * var(--ag-hour) / 60);
+  inset-inline: 2px;
+  height: calc(var(--len) * var(--ag-hour) / 60);
+  border: 2px dashed var(--primary);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  pointer-events: none;
+}
+
+/* Mese: six weeks of seven days, the first events of each day and how many more */
+.ag-month {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.ag-month th {
+  padding: 0.35rem 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ag-month td {
+  height: 7rem;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.ag-month td:first-child {
+  border-left: 0;
+}
+
+.ag-month td.is-out {
+  background: var(--surface-2);
+}
+
+.ag-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  overflow: hidden;
+}
+
+.ag-daynum {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ag-daynum:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.ag-month td.is-out .ag-daynum {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.ag-month td.is-today .ag-daynum {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.ag-chips {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ag-chip {
+  width: 100%;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-more {
+  padding: 0 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The window of an event */
+.ag-dialog-window .modal-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-dialog-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.ag-dialog-fields dt {
+  color: var(--muted);
+}
+
+.ag-dialog-fields dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 720px) {
+  /* The week keeps columns wide enough to read and scrolls sideways inside its box, never the page */
+  .ag-cal {
+    --ag-gutter: 2.5rem;
+  }
+
+  .ag-cal-week {
+    --ag-col-min: 3.25rem;
+  }
+
+  .ag-scroll {
+    max-height: 65vh;
+  }
+
+  .ag-hour {
+    inset-inline-end: 0.25rem;
+    font-size: 0.65rem;
+  }
+
+  .ag-month td {
+    height: 5rem;
+  }
+
+  .ag-chip {
+    padding: 0 2px;
+    font-size: 0.65rem;
+    line-height: 14px;
+  }
+
+  .ag-chip .ag-ev-time {
+    display: none;
+  }
+
+  /* A narrow column of the week has room for the title of a short event only: its time is in its name and window */
+  .ag-cal-week .ag-block.is-short .ag-ev-clock {
+    display: none;
+  }
+
+  .ag-daynum {
+    min-width: 1.4rem;
+    height: 1.4rem;
+    font-size: 0.75rem;
+  }
+
+  .ag-more {
+    padding: 0 2px;
+    font-size: 0.65rem;
+  }
+
+  .ag-dialog-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+
+  .ag-dialog-fields dd + dt {
+    margin-top: 0.5rem;
+  }
+}
+
 /* Disponibilità: chi segna i suoi impegni e gli orari liberi in comune */
 
 .av-scope,

@@ -30,7 +30,7 @@ import {
   trackPresence,
   writeLocal,
 } from '../store.js';
-import { navigate, setLeaveGuard } from '../router.js';
+import { canGoBack, goBack, navigate, setLeaveGuard } from '../router.js';
 import { canvasEditor } from './canvas.js';
 import { competitorsEditor } from './competitors.js';
 import { equityEditor } from './equity.js';
@@ -38,7 +38,7 @@ import { conceptButton } from './concept-help.js';
 import { saveWithMerge } from './merge.js';
 import { errorBox, pageHeader, photoView } from './components.js';
 import { attachMentions } from './mention-input.js';
-import { AGENDA_ROUTE, eventFormProblem, eventPrefill } from './event.js';
+import { AGENDA_ROUTE, backToAgenda, eventFormProblem, eventPrefill } from './event.js';
 import { DETAILS_MAX, EVENT_STEP, PLACE_MAX, eventClock } from '../agenda.js';
 import { DAY_MINUTES } from '../timesheet.js';
 import { resizePhoto } from '../lib/photo.js';
@@ -571,7 +571,11 @@ export function editorView(outlet, params, query) {
     if (kind === 'event') return AGENDA_ROUTE;
     return base.idea_id ? `/idea/${base.idea_id}` : '/';
   };
-  const cancelButton = h('button', { type: 'button', class: 'btn btn-ghost', onClick: () => navigate(backTo()) }, tx.common.actions.cancel);
+  // An event, new or edited, goes back where it came from, as the back link does: the week or day of the agenda it was
+  // picked on keeps its view and period, which the bare address of the agenda would lose, and the form does not stay
+  // behind «Indietro».
+  const cancel = () => (kind === 'event' && canGoBack() ? goBack(`#${backTo()}`) : navigate(backTo()));
+  const cancelButton = h('button', { type: 'button', class: 'btn btn-ghost', onClick: cancel }, tx.common.actions.cancel);
 
   const draft = readLocal(draftKey);
   if (draft?.snapshot && !deepEqual(draft.snapshot, base)) {
@@ -700,7 +704,9 @@ export function editorView(outlet, params, query) {
       writeLocal(draftKey, null);
       setLeaveGuard(null);
       toast(editing ? texts.changesSaved : texts.created(def.label), { type: 'success' });
-      navigate(routeFor(saved).slice(1));
+      // A saved event goes back to the calendar, on its period, and leaves the form out of the history.
+      if (kind === 'event') backToAgenda(saved ?? { id: editing?.id, data: snapshot.data });
+      else navigate(routeFor(saved).slice(1));
     } catch (e) {
       mount(error, errorBox(e));
     }

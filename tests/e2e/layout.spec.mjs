@@ -13,6 +13,12 @@ const EXPENSES = 'ffffffff-0000-4000-8000-000000000001';
 // Events of the preview: tomorrow's long team event, next week's single person exam.
 const EVENT = 'e0000000-0000-4000-8000-000000000010';
 const SINGLE_EVENT = 'e0000000-0000-4000-8000-000000000002';
+// Tomorrow's exam and quick call of the preview (preview.mjs works the day out the same way).
+const EXAM = 'e0000000-0000-4000-8000-000000000011';
+const QUICK_CALL = 'e0000000-0000-4000-8000-000000000013';
+const TOMORROW = new Date(Date.now() + 86400e3).toISOString().slice(0, 10);
+// A Monday three weeks ahead, with no events: room to pick new hours.
+const EMPTY_DAY = addDays(thisMonday(), 21);
 const IDEA_TABS = ['roadmap', 'analisi', 'validazione', 'discussione', 'canvas', 'clienti', 'mercato', 'deeptech', 'esperimenti', 'interviste', 'questionari', 'appunti', 'voti', 'commenti', 'storico'];
 
 const PAGES = [
@@ -38,6 +44,14 @@ const PAGES = [
   '#/squadra',
   '#/squadra/agenda',
   '#/squadra/agenda?vista=miei',
+  '#/squadra/agenda?modo=settimana',
+  '#/squadra/agenda?modo=mese',
+  '#/squadra/agenda?modo=giorno',
+  '#/squadra/agenda?modo=elenco',
+  '#/squadra/agenda?vista=miei&modo=mese',
+  `#/squadra/agenda?modo=settimana&data=${TOMORROW}`,
+  `#/squadra/agenda?modo=giorno&data=${TOMORROW}`,
+  `#/squadra/agenda?vista=miei&modo=settimana&data=${addDays(thisMonday(), 7)}`,
   `#/elemento/${EVENT}`,
   `#/elemento/${SINGLE_EVENT}`,
   '#/nuovo/event',
@@ -333,15 +347,19 @@ test('disponibilità: le ore impegnate sono piene, senza la rotellina di caricam
   expect(look.notFilled, 'ore impegnate senza il colore pieno').toBe(0);
 });
 
-for (const [hash, section, view] of [
-  ['#/squadra/agenda', 'Agenda', 'Tutti'],
-  ['#/squadra/agenda?vista=miei', 'Agenda', 'Solo i miei'],
+// The Agenda has a third row of tabs, the layout of the calendar: by default the week on a computer, the list on a phone.
+const agendaLayout = (mode) => ({ isMobile }) => `Formato del calendario ${mode ?? (isMobile ? 'Elenco' : 'Settimana')}: si legge`;
+for (const [hash, section, view, layout] of [
+  ['#/squadra/agenda', 'Agenda', 'Tutti', agendaLayout()],
+  ['#/squadra/agenda?vista=miei', 'Agenda', 'Solo i miei', agendaLayout()],
+  ['#/squadra/agenda?vista=miei&modo=elenco', 'Agenda', 'Solo i miei', agendaLayout('Elenco')],
+  ['#/squadra/agenda?modo=giorno', 'Agenda', 'Tutti', agendaLayout('Giorno')],
   ['#/squadra/disponibilita', 'Disponibilità', 'Orari della squadra'],
   ['#/squadra/disponibilita?vista=miei', 'Disponibilità', 'I miei impegni'],
   ['#/squadra/ore', 'Ore lavorate', 'Ore della squadra'],
   ['#/squadra/ore?vista=mie', 'Ore lavorate', 'Le mie ore'],
 ]) {
-  test(`${section.toLowerCase()}: sul telefono la scheda attiva si legge tutta (${view})`, async ({ page }) => {
+  test(`${section.toLowerCase()}: sul telefono la scheda attiva si legge tutta (${view}${hash.includes('modo=') ? `, ${hash.split('modo=')[1]}` : ''})`, async ({ page, isMobile }) => {
     await open(page, hash);
     // Le schede si portano in vista al fotogramma dopo il disegno.
     await expect
@@ -356,7 +374,7 @@ for (const [hash, section, view] of [
           }),
         ),
       )
-      .toEqual([`Sezioni ${section}: si legge`, `Vista ${view}: si legge`]);
+      .toEqual([`Sezioni ${section}: si legge`, `Vista ${view}: si legge`, ...(layout ? [layout({ isMobile })] : [])]);
     expect(await page.evaluate(() => window.scrollY), 'la pagina si è spostata').toBe(0);
   });
 }
@@ -1036,4 +1054,252 @@ test.describe(() => {
     await expect(reminder).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+});
+
+// The calendar of the Agenda in a real browser: the grid scrolls in its own box, opens at 8:00 and puts each event at
+// its minutes, a quarter of an hour stays readable, the mouse picks new hours by dragging, a finger by tapping, and the
+// window of an event closes with Esc giving the focus back.
+async function minuteY(column, minute) {
+  const box = await column.boundingBox();
+  return box.y + (box.height * minute) / 1440;
+}
+
+test('agenda: la settimana si apre alle 8, scorre nel suo riquadro e ogni evento sta alle sue ore', { tag: '@ogni-lingua' }, async ({ page, isMobile }) => {
+  const errors = await open(page, `#/squadra/agenda?modo=settimana&data=${TOMORROW}`);
+  const grid = page.locator('.ag-scroll');
+  expect(await grid.evaluate((el) => el.scrollTop), 'aperta alle 8').toBe(8 * 60);
+  expect(await grid.evaluate((el) => el.scrollWidth > el.clientWidth + 1), 'la settimana scorre di lato solo sul telefono').toBe(isMobile);
+  expect(await overflowOf(page), 'la pagina scorre in orizzontale').toBeLessThanOrEqual(1);
+  // Positions in the column, with an hour 60 pixels tall: the exam from 9:00 to 11:00, the call from 12:00 to 12:15.
+  const place = (id) =>
+    page.locator(`.ag-block[data-event="${id}"]`).evaluate((el) => {
+      const col = el.closest('.ag-col').getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return { top: Math.round(box.top - col.top), height: Math.round(box.height), clipped: el.scrollHeight > el.clientHeight + 1 };
+    });
+  expect(await place(EXAM)).toEqual({ top: 540, height: 119, clipped: false });
+  expect(await place(QUICK_CALL)).toEqual({ top: 720, height: 14, clipped: false });
+  const look = await page.locator(`.ag-block[data-event="${QUICK_CALL}"]`).evaluate((el) => ({
+    size: parseFloat(getComputedStyle(el).fontSize),
+    line: Math.round(el.querySelector('.ag-ev-title').getBoundingClientRect().height),
+  }));
+  expect(look.size, 'testo leggibile').toBeGreaterThanOrEqual(11);
+  expect(look.line, 'il titolo sta su una riga').toBeLessThanOrEqual(14);
+  // Anche nelle colonne strette del telefono un evento di un quarto d'ora mostra almeno l'inizio del titolo.
+  const titleWidth = await page.locator(`.ag-block[data-event="${QUICK_CALL}"] .ag-ev-title`).evaluate((el) => el.getBoundingClientRect().width);
+  expect(titleWidth, 'il titolo di un evento breve si vede').toBeGreaterThan(10);
+  // The headers stay on top while the hours scroll under them.
+  await grid.evaluate((el) => {
+    el.scrollTop = 20 * 60;
+  });
+  const gap = await page.evaluate(() => Math.round(document.querySelector('.ag-top').getBoundingClientRect().top - document.querySelector('.ag-scroll').getBoundingClientRect().top));
+  expect(Math.abs(gap), 'le intestazioni restano in cima').toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('agenda: col mouse un trascinamento sulle ore apre un nuovo evento con quegli orari', async ({ page, hasTouch }) => {
+  test.skip(hasTouch, 'col dito la griglia scorre');
+  const day = EMPTY_DAY;
+  await open(page, `#/squadra/agenda?modo=giorno&data=${day}`);
+  const column = page.locator(`.ag-col[data-date="${day}"]`);
+  const box = await column.boundingBox();
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, await minuteY(column, 545));
+  await page.mouse.down();
+  await page.mouse.move(x, await minuteY(column, 600), { steps: 4 });
+  await expect(column.locator('.ag-pick')).toBeVisible();
+  await page.mouse.move(x, await minuteY(column, 650), { steps: 4 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(new RegExp(`#/nuovo/event\\?data=${day}&dalle=9:00&alle=11:00$`));
+  await expect(page.locator('h1')).toBeVisible();
+});
+
+test('agenda: un clic o un tocco su un\'ora libera apre un nuovo evento di un\'ora da quel quarto d\'ora', async ({ page, hasTouch }) => {
+  const day = EMPTY_DAY;
+  await open(page, `#/squadra/agenda?modo=giorno&data=${day}`);
+  const column = page.locator(`.ag-col[data-date="${day}"]`);
+  const box = await column.boundingBox();
+  const point = [box.x + box.width / 2, await minuteY(column, 560)];
+  if (hasTouch) await page.touchscreen.tap(...point);
+  else await page.mouse.click(...point);
+  await expect(page).toHaveURL(new RegExp(`#/nuovo/event\\?data=${day}&dalle=9:15&alle=10:15$`));
+});
+
+test('agenda: un evento si apre in una finestra dentro lo schermo, Esc la chiude e il fuoco torna all\'evento', async ({ page }) => {
+  const errors = await open(page, `#/squadra/agenda?modo=settimana&data=${TOMORROW}`);
+  const exam = page.locator(`.ag-block[data-event="${EXAM}"]`);
+  await exam.click();
+  const dialog = page.locator('dialog.ag-dialog-window');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('h2')).toHaveText('Esame di Statistica');
+  const box = await dialog.boundingBox();
+  expect(box.x, 'finestra fuori a sinistra').toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, 'finestra fuori a destra').toBeLessThanOrEqual(page.viewportSize().width);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(exam).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('agenda: dal mese il numero di un giorno porta a quel giorno senza aggiungere cronologia', async ({ page }) => {
+  await open(page, `#/squadra/agenda?modo=mese&data=${TOMORROW}`);
+  const length = await page.evaluate(() => history.length);
+  await page.locator(`td[data-date="${TOMORROW}"] .ag-daynum`).click();
+  await expect(page).toHaveURL(new RegExp(`#/squadra/agenda\\?modo=giorno&data=${TOMORROW}$`));
+  await expect(page.locator(`.ag-block[data-event="${EXAM}"]`)).toBeVisible();
+  expect(await page.evaluate(() => history.length)).toBe(length);
+});
+
+// Events added to the open preview, in the same store the page draws from: [title, data], for Anna unless the data
+// says who. They exist only in this page, so the other tests keep the preview as it is.
+async function addEvents(page, events) {
+  await page.evaluate(async (rows) => {
+    const store = await import('/assets/js/store.js');
+    const { ME, item } = await import('/tests/setup/fixtures.mjs');
+    rows.forEach(([title, data], i) =>
+      store.applyItem(item({ id: `e0000000-0000-4000-8000-0000000003${String(i).padStart(2, '0')}`, kind: 'event', title, data: { participants: [ME], ...data } })),
+    );
+  }, events);
+}
+
+// Whether the middle of the focused element shows the element itself, or something drawn over it (the sticky headers).
+const focusedIsVisible = (page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    const box = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return { focused: el.className, visible: el === hit || el.contains(hit), hit: hit?.className ?? null };
+  });
+
+test('agenda: sul telefono la settimana scorre di lato e le ore e la colonna della fascia restano a sinistra', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'sul computer la settimana non scorre di lato');
+  const errors = await open(page, `#/squadra/agenda?modo=settimana&data=${EMPTY_DAY}`);
+  await addEvents(page, [
+    ['Ferie lunghe', { date: EMPTY_DAY, end_date: addDays(EMPTY_DAY, 3) }],
+    ['Trasferta', { date: EMPTY_DAY, end_date: addDays(EMPTY_DAY, 2) }],
+    ['Corso', { date: EMPTY_DAY, end_date: addDays(EMPTY_DAY, 1) }],
+  ]);
+  await expect(page.locator('.ag-band .ag-bar')).toHaveCount(3);
+  const scrolled = await page.locator('.ag-scroll').evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    return el.scrollLeft;
+  });
+  expect(scrolled, 'la settimana scorre di lato').toBeGreaterThan(10);
+  const look = await page.evaluate(() => {
+    const scroller = document.querySelector('.ag-scroll').getBoundingClientRect();
+    const hours = document.querySelector('.ag-hours').getBoundingClientRect();
+    const nine = document.querySelector('.ag-hour[data-hour="9"]').getBoundingClientRect();
+    // Each row of the band, just inside the left edge: the empty cell of the band covers the bars sliding under it.
+    const rows = [...document.querySelectorAll('.ag-band .ag-bar')].map((bar) => {
+      const box = bar.getBoundingClientRect();
+      return Boolean(document.elementFromPoint(scroller.left + 8, box.top + box.height / 2)?.closest('.ag-gutter'));
+    });
+    return { hoursLeft: Math.round(hours.left - scroller.left), nineLeft: Math.round(nine.left - scroller.left), rows };
+  });
+  expect(look.hoursLeft, 'la colonna delle ore resta sul bordo sinistro').toBe(0);
+  expect(look.nineLeft, 'l\'ora 9:00 si legge').toBeGreaterThanOrEqual(0);
+  expect(look.rows, 'ogni riga della fascia scorre sotto la colonna di sinistra').toEqual([true, true, true]);
+  expect(errors).toEqual([]);
+});
+
+test('agenda: da tastiera un\'ora o un evento che prende il focus non resta sotto le intestazioni fisse', async ({ page }) => {
+  const errors = await open(page, `#/squadra/agenda?modo=settimana&data=${EMPTY_DAY}`);
+  await addEvents(page, [
+    ['Consegna', { date: EMPTY_DAY }],
+    ['Caffè', { date: EMPTY_DAY, start: 450, end: 465 }],
+  ]);
+  const bar = page.locator('.ag-band .ag-bar');
+  await expect(bar).toHaveCount(1);
+  const toEight = () =>
+    page.locator('.ag-scroll').evaluate((el) => {
+      el.scrollTop = 8 * 60;
+    });
+  await toEight();
+  await bar.focus();
+  // Tab: the 8:00 of Monday, the only stop of the hours; Tab again: the 7:30 event of Monday, under the headers.
+  await page.keyboard.press('Tab');
+  await expect(page.locator(`.ag-slot[data-focus="slot-${EMPTY_DAY}-8"]`)).toBeFocused();
+  expect(await focusedIsVisible(page)).toMatchObject({ visible: true });
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.ag-block')).toBeFocused();
+  expect(await focusedIsVisible(page)).toMatchObject({ visible: true });
+  // Back to the hours at 8:00, and one hour up: 7:00, behind the headers unless the grid scrolls.
+  await page.keyboard.press('Shift+Tab');
+  await toEight();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator(`.ag-slot[data-focus="slot-${EMPTY_DAY}-7"]`)).toBeFocused();
+  expect(await focusedIsVisible(page)).toMatchObject({ visible: true });
+  expect(errors).toEqual([]);
+});
+
+test('agenda: un evento breve della squadra mostra l\'icona delle persone e il titolo anche sul telefono', { tag: '@ogni-lingua' }, async ({ page }) => {
+  await open(page, `#/squadra/agenda?modo=settimana&data=${EMPTY_DAY}`);
+  await page.evaluate(async (date) => {
+    const store = await import('/assets/js/store.js');
+    const { ME, OTHER, item } = await import('/tests/setup/fixtures.mjs');
+    store.applyItem(item({ id: 'e0000000-0000-4000-8000-000000000399', kind: 'event', title: 'Riunione lampo', data: { date, start: 600, end: 615, participants: [ME, OTHER] } }));
+  }, EMPTY_DAY);
+  const short = page.locator('.ag-block[data-event="e0000000-0000-4000-8000-000000000399"]');
+  const widths = await short.evaluate((el) => ({
+    mark: el.querySelector('.ag-ev-mark').getBoundingClientRect().width,
+    title: el.querySelector('.ag-ev-title').getBoundingClientRect().width,
+  }));
+  expect(widths.mark, 'l\'icona della squadra si vede').toBeGreaterThan(0);
+  expect(widths.title, 'il titolo si vede').toBeGreaterThan(0);
+});
+
+test('agenda: un evento di una persona ha il colore del suo profilo con il testo leggibile, uno della squadra l\'accento del tema', { tag: '@ogni-lingua' }, async ({ page }) => {
+  await open(page, `#/squadra/agenda?modo=settimana&data=${TOMORROW}`);
+  const colors = await page.evaluate(
+    async ({ single, team }) => {
+      const { getItem, memberById } = await import('/assets/js/store.js');
+      const { hexColor, readableTextOn } = await import('/assets/js/calendar.js');
+      const rgb = (hex) => {
+        const n = Number.parseInt(hex.slice(1), 16);
+        return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+      };
+      const look = (el) => ({ background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color });
+      const probe = document.createElement('div');
+      probe.style.background = 'var(--primary)';
+      probe.style.color = 'var(--primary-text)';
+      document.body.append(probe);
+      const accent = look(probe);
+      probe.remove();
+      const color = hexColor(memberById(getItem(single).data.participants[0])?.color);
+      return {
+        single: look(document.querySelector(`.ag-ev[data-event="${single}"]`)),
+        profile: { background: rgb(color), color: rgb(readableTextOn(color)) },
+        team: look(document.querySelector(`.ag-ev[data-event="${team}"]`)),
+        accent,
+      };
+    },
+    { single: EXAM, team: EVENT },
+  );
+  expect(colors.single, 'colore del profilo e testo leggibile').toEqual(colors.profile);
+  expect(colors.team, 'accento del tema').toEqual(colors.accent);
+  expect(colors.team).not.toEqual(colors.single);
+});
+
+test('agenda: passando sopra un evento il suo colore non cambia, così il testo si legge come prima', async ({ page, hasTouch }) => {
+  test.skip(hasTouch, 'col dito non si passa sopra');
+  await open(page, `#/squadra/agenda?modo=settimana&data=${TOMORROW}`);
+  const exam = page.locator(`.ag-block[data-event="${EXAM}"]`);
+  const look = () =>
+    exam.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { background: style.backgroundColor, color: style.color, filter: style.filter };
+    });
+  const before = await look();
+  await exam.hover();
+  expect(await look()).toEqual(before);
+  expect(before.filter).toBe('none');
+});
+
+test('agenda: dall\'intestazione di un giorno della settimana il Giorno si apre col focus sul periodo', async ({ page }) => {
+  const day = addDays(EMPTY_DAY, 2);
+  await open(page, `#/squadra/agenda?modo=settimana&data=${EMPTY_DAY}`);
+  await page.locator(`a.ag-colhead[data-date="${day}"]`).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/squadra/agenda\\?modo=giorno&data=${day}$`));
+  await expect(page.locator('.ag-period')).toBeFocused();
 });

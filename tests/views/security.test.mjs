@@ -81,8 +81,12 @@ test('content written by users never becomes HTML on any page', async () => {
     '#/team',
     '#/profilo',
     `#/modifica/${IDS.idea}`,
-    '#/squadra/agenda',
-    '#/squadra/agenda?vista=miei',
+    '#/squadra/agenda?modo=elenco',
+    '#/squadra/agenda?vista=miei&modo=elenco',
+    `#/squadra/agenda?modo=settimana&data=${shiftDay(mondayKey(), 7)}`,
+    `#/squadra/agenda?vista=miei&modo=settimana&data=${shiftDay(mondayKey(), 7)}`,
+    `#/squadra/agenda?modo=giorno&data=${shiftDay(mondayKey(), 10)}`,
+    `#/squadra/agenda?modo=mese&data=${shiftDay(mondayKey(), 7)}`,
     `#/elemento/${EVENT_IDS.team}`,
     `#/elemento/${EVENT_IDS.single}`,
     `#/modifica/${EVENT_IDS.team}`,
@@ -96,6 +100,36 @@ test('content written by users never becomes HTML on any page', async () => {
     if (document.body.textContent.includes('<img src=x')) shownAsText += 1;
   }
   assert.ok(shownAsText >= pages.length - 2, `il testo malevolo deve comparire come testo: ${shownAsText}`);
+});
+
+// The calendar of the Agenda draws titles, places and names in blocks, bars, chips, the labels screen readers hear and the
+// window of an event: all of it stays text, in the week, the day and the month.
+test('hostile titles, places and names stay text in the week, day and month of the agenda and in the window of an event', async () => {
+  const next = shiftDay(mondayKey(), 7);
+  const pages = [
+    [`#/squadra/agenda?modo=settimana&data=${next}`, '.ag-block, .ag-bar'],
+    [`#/squadra/agenda?modo=giorno&data=${shiftDay(next, 3)}`, '.ag-block'],
+    [`#/squadra/agenda?modo=giorno&data=${shiftDay(next, 5)}`, '.ag-bar'],
+    [`#/squadra/agenda?modo=mese&data=${next}`, '.ag-chip'],
+  ];
+  for (const [page, selector] of pages) {
+    await router.render(page);
+    await flush(5);
+    const events = [...outlet.querySelectorAll(selector)];
+    assert.ok(events.length > 0, `${page}: nessun evento`);
+    assert.ok(events.every((el) => el.textContent.includes(XSS) && el.getAttribute('aria-label').includes(XSS)), `${page}: titolo come testo`);
+    assert.equal(outlet.querySelector('img'), null, page);
+    for (const el of events) {
+      el.click();
+      const dialog = document.querySelector('dialog.ag-dialog-window');
+      assert.ok(dialog.querySelector('h2').textContent.includes(XSS), `${page}: titolo della finestra`);
+      assert.ok(dialog.querySelector('.ag-dialog-fields').textContent.includes(XSS), `${page}: nomi e luogo della finestra`);
+      assert.equal(dialog.querySelector('img'), null, page);
+      assert.equal(document.querySelector('img[src="x"]'), null, page);
+      dialog.querySelector('.modal-header button').click();
+    }
+    assert.equal(window.__xss, undefined, page);
+  }
 });
 
 test('no source file builds HTML from strings or evaluates code', () => {

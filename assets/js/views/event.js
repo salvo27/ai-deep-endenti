@@ -1,11 +1,13 @@
 import { h } from '../lib/dom.js';
 import { tx } from '../i18n/index.js';
-import { dayKey, fmtDate } from '../lib/format.js';
+import { fmtDate } from '../lib/format.js';
 import { isIsoDate, uniqueUuids } from '../lib/validate.js';
 import { addDays, weekdayName as weekday } from '../availability.js';
 import { MAX_PARTICIPANTS, MAX_SPAN_DAYS, eventDays, eventTime, isAllDay, sanitizeEvent, whenText } from '../agenda.js';
+import { isPhoneScreen, parseView, periodOf, romeNow } from '../calendar.js';
 import { KINDS } from '../schema.js';
 import { state } from '../store.js';
+import { keyBack, parseHash, returnTo } from '../router.js';
 import { chosenMemberIds } from './who-counts.js';
 import { memberChip, placeView, textBlock } from './components.js';
 
@@ -17,16 +19,66 @@ export const AGENDA_ROUTE = '/squadra/agenda'; // i18n-ignore: address
 // the first and the last hour, and who must be there as chosen on this device. Never ids of people in the address.
 const PARAMS = { date: 'data', from: 'dalle', to: 'alle', who: 'chi', available: 'disponibilita' }; // i18n-ignore: address parameters
 
-const hourOf = (value) => (/^\d{1,2}$/.test(value ?? '') ? Number(value) : null);
+// The parameters of the agenda's own address that say what it shows: the view and the day it is anchored on.
+const AGENDA_PARAMS = { view: 'modo', date: 'data' }; // i18n-ignore: address parameters
 
-/** The data of a new event from the address: the day (today if missing or wrong), the hours if valid, the participants. */
+const pathOf = (key) => (typeof key === 'string' ? parseHash(`#${key}`).path : null);
+const isEventPage = (key, id) => {
+  const path = pathOf(key);
+  return Boolean(id) && (path === `/elemento/${id}` || Boolean(path?.startsWith(`/elemento/${id}/`)));
+};
+
+/**
+ * The agenda to show after saving an event, from the agenda address it was opened from (or the bare agenda): the same
+ * view and filter, on the same period when that already shows the event, otherwise on the event's day. An address
+ * without a day shows today's period and follows today: it stays so when that period shows the event.
+ */
+export function agendaAfterSave(key, data, { phone = isPhoneScreen(), now = new Date() } = {}) {
+  const query = pathOf(key) === AGENDA_ROUTE ? parseHash(`#${key}`).query : new URLSearchParams();
+  const shown = query.get(AGENDA_PARAMS.date);
+  if (isIsoDate(data?.date)) {
+    const anchor = isIsoDate(shown) ? shown : romeNow(now).date;
+    const { from, to } = periodOf(parseView(query.get(AGENDA_PARAMS.view), { phone }), anchor);
+    const visible = eventDays(data).some((day) => day >= from && day <= to);
+    if (!visible) query.set(AGENDA_PARAMS.date, data.date);
+  }
+  const search = query.toString();
+  return search ? `${AGENDA_ROUTE}?${search}` : AGENDA_ROUTE;
+}
+
+/**
+ * After an event is saved: back to the agenda it was opened from, through the history, so that neither the form nor
+ * the event's own page (when the form was opened from it) stay behind «Indietro»; shown on the event's period. When
+ * the form was not opened from the agenda (a link, the availability page), the agenda takes the form's place.
+ */
+export function backToAgenda(event, options) {
+  let steps = 1;
+  if (isEventPage(keyBack(steps), event?.id)) steps += 1;
+  const from = keyBack(steps);
+  const fromAgenda = pathOf(from) === AGENDA_ROUTE;
+  return returnTo(fromAgenda ? steps : 0, agendaAfterSave(fromAgenda ? from : AGENDA_ROUTE, event?.data, options));
+}
+
+// A time of the address in minutes: a whole hour ("9", "24", as "Fix it here" writes it) or hours and minutes in
+// 15-minute steps ("9:15", "09:15", "24:00", as the agenda calendar writes them). Anything else is null.
+function timeOf(value) {
+  const match = /^(\d{1,2})(?::(\d{2}))?$/.exec(value ?? '');
+  if (!match) return null;
+  const minutes = Number(match[2] ?? 0);
+  return minutes < 60 ? eventTime(Number(match[1]) * 60 + minutes) : null;
+}
+
+/**
+ * The data of a new event from the address: the day (today in Italy if missing or wrong, the "today" of the agenda,
+ * whatever the zone of the device), the times if valid, the participants.
+ */
 export function eventPrefill(query = new URLSearchParams()) {
-  const date = isIsoDate(query.get(PARAMS.date)) ? query.get(PARAMS.date) : dayKey(new Date());
+  const date = isIsoDate(query.get(PARAMS.date)) ? query.get(PARAMS.date) : romeNow().date;
   const participants = query.get(PARAMS.who) === PARAMS.available ? chosenMemberIds() : [state.user?.id].filter(Boolean);
   const data = { date, participants };
-  const from = hourOf(query.get(PARAMS.from));
-  const to = hourOf(query.get(PARAMS.to));
-  if (from !== null && to !== null && from < to && to <= 24) Object.assign(data, { start: from * 60, end: to * 60 });
+  const start = timeOf(query.get(PARAMS.from));
+  const end = timeOf(query.get(PARAMS.to));
+  if (start !== null && end !== null && start < end) Object.assign(data, { start, end });
   return data;
 }
 

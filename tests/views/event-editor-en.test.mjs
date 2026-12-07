@@ -98,6 +98,13 @@ describe('editor di un evento in inglese', () => {
     assert.deepEqual(leftovers(page), []);
   });
 
+  it('il link del calendario con i quarti d ora mostra gli orari già scelti, senza parole italiane', () => {
+    const page = open({ kind: 'event' }, `data=${DAY}&dalle=9:15&alle=24:00`);
+    assert.deepEqual([control(page, 'Start').value, control(page, 'End').value], ['555', '1440']);
+    assert.deepEqual([control(page, 'Start'), control(page, 'End')].map((select) => text(select.selectedOptions[0])), ['09:15', '24:00']);
+    assert.deepEqual(leftovers(page), []);
+  });
+
   it('modificare un evento ha il suo titolo e nessuna parola italiana', () => {
     const page = open({ id: TEAM });
     assert.equal(text(page.querySelector('h1')), 'Edit: Call with the mentor');

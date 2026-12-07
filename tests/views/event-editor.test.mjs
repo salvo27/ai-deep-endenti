@@ -1,4 +1,4 @@
-import { describe, it, before, beforeEach, afterEach } from 'node:test';
+import { describe, it, before, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDom, flush, text, byText, typeInto } from '../setup/dom.mjs';
 import { ADVISOR, EVENT_IDS, IDS, ME, OTHER, PROJECT, PROJECT2, XSS, boardItems, eventItems, item, members, shiftDay } from '../setup/fixtures.mjs';
@@ -15,7 +15,8 @@ let app;
 let editor;
 let merge;
 let who;
-let format;
+let calendar;
+let editorEvent;
 let original;
 let outlet;
 
@@ -36,7 +37,8 @@ before(async () => {
   editor = await import('../../assets/js/views/editor.js');
   merge = await import('../../assets/js/views/merge.js');
   who = await import('../../assets/js/views/who-counts.js');
-  format = await import('../../assets/js/lib/format.js');
+  calendar = await import('../../assets/js/calendar.js');
+  editorEvent = await import('../../assets/js/views/event.js');
   original = { ...api };
   router.clearRoutes();
   app.registerRoutes();
@@ -165,7 +167,7 @@ describe('chi deve esserci: una sola regola per la disponibilità e per i nuovi 
 describe('nuovo evento: i valori iniziali dal link', () => {
   it('senza parametri è oggi, tutto il giorno, con chi lo crea, senza idea né stato', () => {
     const snapshot = editor.initialSnapshot('event', query({}));
-    assert.deepEqual(snapshot, { title: '', status: null, idea_id: null, data: { date: format.dayKey(new Date()), participants: [ME] } });
+    assert.deepEqual(snapshot, { title: '', status: null, idea_id: null, data: { date: calendar.romeNow().date, participants: [ME] } });
   });
 
   it('un idea nel link non lega l evento a nessuna idea', () => {
@@ -185,7 +187,29 @@ describe('nuovo evento: i valori iniziali dal link', () => {
   ];
   for (const [value, expected] of DATES) {
     it(`data=${JSON.stringify(value)} dà ${expected ?? 'oggi'}`, () => {
-      assert.equal(editor.initialSnapshot('event', query({ data: value })).data.date, expected ?? format.dayKey(new Date()));
+      assert.equal(editor.initialSnapshot('event', query({ data: value })).data.date, expected ?? calendar.romeNow().date);
+    });
+  }
+
+  // [fuso del dispositivo, istante, giorno in Italia]: the agenda's "today" is Italy's, so is the day of a new event.
+  for (const [zone, instant, expected] of [
+    ['America/New_York', '2026-12-06T01:30:00Z', '2026-12-06'],
+    ['Pacific/Auckland', '2026-12-05T12:30:00Z', '2026-12-05'],
+    ['Europe/Rome', '2026-12-05T22:59:00Z', '2026-12-05'],
+    ['Europe/Rome', '2026-12-05T23:00:00Z', '2026-12-06'],
+  ]) {
+    it(`senza data, con il dispositivo nel fuso ${zone} alle ${instant} il giorno è quello italiano: ${expected}`, () => {
+      const tz = process.env.TZ;
+      process.env.TZ = zone;
+      mock.timers.enable({ apis: ['Date'], now: new Date(instant) });
+      try {
+        assert.equal(editor.initialSnapshot('event', query({})).data.date, expected);
+        assert.equal(editor.initialSnapshot('event', query({ data: 'ieri' })).data.date, expected);
+      } finally {
+        mock.timers.reset();
+        if (tz === undefined) delete process.env.TZ;
+        else process.env.TZ = tz;
+      }
     });
   }
 
@@ -211,7 +235,41 @@ describe('nuovo evento: i valori iniziali dal link', () => {
     [null, '10', null],
     ['100', '200', null],
   ];
-  for (const [from, to, expected] of HOURS) {
+  // The agenda calendar writes quarters of an hour, "9:15" or "24:00"; whole hours stay valid, also mixed with them.
+  const CLOCKS = [
+    ['9:15', '10:45', [555, 645]],
+    ['09:15', '10:00', [555, 600]],
+    ['0:00', '0:15', [0, 15]],
+    ['00:00', '24:00', [0, 1440]],
+    ['23:45', '24:00', [1425, 1440]],
+    ['9', '10:30', [540, 630]],
+    ['9:30', '11', [570, 660]],
+    ['23:00', '24', [1380, 1440]],
+    ['9:10', '10:00', null],
+    ['9:00', '10:10', null],
+    ['9:00', '23:60', null],
+    ['9:60', '11:00', null],
+    ['9:00', '9:75', null],
+    ['22:00', '25:00', null],
+    ['23:00', '24:15', null],
+    ['24:00', '24:15', null],
+    ['9:5', '10:00', null],
+    ['9:015', '10:00', null],
+    ['009:15', '10:00', null],
+    [' 9:15', '10:00', null],
+    ['9:15 ', '10:00', null],
+    ['9.15', '10:00', null],
+    ['9h15', '10:00', null],
+    ['9:15:00', '10:00', null],
+    ['-0:15', '1:00', null],
+    [':15', '1:00', null],
+    ['10:30', '10:30', null],
+    ['10:30', '10:15', null],
+    ['10:15', '10', null],
+    ['24', '24:00', null],
+    ['24:00', '24:00', null],
+  ];
+  for (const [from, to, expected] of [...HOURS, ...CLOCKS]) {
     it(`dalle=${from} e alle=${to} ${expected ? `danno ${expected.join('-')} minuti` : 'si ignorano: tutto il giorno'}`, () => {
       const params = {};
       if (from !== null) params.dalle = from;
@@ -225,6 +283,16 @@ describe('nuovo evento: i valori iniziali dal link', () => {
       }
     });
   }
+
+  it('ogni quarto d ora che il calendario scrive nel link si rilegge uguale, da 0:00 a 24:00', () => {
+    for (let start = 0; start < 1440; start += 15) {
+      for (const end of [start + 15, Math.min(start + 60, 1440)]) {
+        const params = { data: DAY, dalle: calendar.clockParam(start), alle: calendar.clockParam(end) };
+        const { data } = editor.initialSnapshot('event', query(params));
+        assert.deepEqual([data.start, data.end], [start, end], `${params.dalle}-${params.alle}`);
+      }
+    }
+  });
 
   it('chi=disponibilita prende chi deve esserci su questo dispositivo: senza scelta admin e membri, non gli advisor', () => {
     assert.deepEqual(editor.initialSnapshot('event', query({ chi: 'disponibilita' })).data.participants, [ME, OTHER]);
@@ -318,7 +386,7 @@ describe('modulo di un nuovo evento', () => {
     const page = open({ kind: 'event' });
     assert.equal(control(page, 'Inizio').value, '');
     assert.equal(control(page, 'Fine').value, '');
-    assert.equal(control(page, 'Giorno').value, format.dayKey(new Date()));
+    assert.equal(control(page, 'Giorno').value, calendar.romeNow().date);
   });
 
   it('i valori del link si vedono già scelti, con chi deve esserci spuntato', () => {
@@ -327,6 +395,13 @@ describe('modulo di un nuovo evento', () => {
     assert.equal(control(page, 'Inizio').value, '1080');
     assert.equal(control(page, 'Fine').value, '1140');
     assert.deepEqual(boxes(page).map((label) => [text(label), label.querySelector('input').checked]), [['Anna', true], ['Bruno', true], ['Chiara', false]]);
+  });
+
+  it('i quarti d ora del link del calendario si vedono già scelti', () => {
+    const page = open({ kind: 'event' }, `data=${DAY}&dalle=9:15&alle=10:45`);
+    assert.equal(control(page, 'Inizio').value, '555');
+    assert.equal(control(page, 'Fine').value, '645');
+    assert.deepEqual([control(page, 'Inizio'), control(page, 'Fine')].map((select) => text(select.selectedOptions[0])), ['09:15', '10:45']);
   });
 
   it('chi crea è già tra i partecipanti, e si può togliere', () => {
@@ -363,6 +438,178 @@ describe('modulo di un nuovo evento', () => {
     assert.equal(page.querySelector('.back-link').getAttribute('href'), '#/squadra/agenda');
     byText(page, 'button', 'Annulla').click();
     assert.equal(location.hash, '#/squadra/agenda');
+  });
+
+  it('Annulla su un nuovo evento aperto da un ora del calendario torna alla settimana da cui si veniva, come Indietro', async () => {
+    const week = '#/squadra/agenda?modo=settimana&data=2027-01-20';
+    router.navigate(week.slice(1));
+    await flush(5);
+    outlet.querySelector('.ag-slot[data-focus="slot-2027-01-18-10"]').click();
+    await flush(5);
+    assert.equal(location.hash, '#/nuovo/event?data=2027-01-18&dalle=10:00&alle=11:00');
+    const length = history.length;
+    byText(outlet, 'button', 'Annulla').click();
+    await flush(10);
+    assert.equal(location.hash, week);
+    assert.equal(history.length, length, 'nessuna voce nuova nella cronologia');
+    assert.ok(outlet.querySelector('.ag-col[data-date="2027-01-18"]'));
+  });
+});
+
+describe('dopo il salvataggio di un evento si torna al calendario e la cronologia si ripulisce', () => {
+  // L orologio è lontano dai giorni degli eventi (mercoledì 10 marzo 2027): l agenda di oggi non li mostra, quindi dopo il
+  // salvataggio si apre sul loro giorno. Da un periodo che li mostra già l indirizzo resta com è (casi qui sopra).
+  beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date(Date.UTC(2027, 2, 10, 9, 0, 0)) }));
+  afterEach(() => mock.timers.reset());
+  const WEEK = '/squadra/agenda?modo=settimana&data=2026-12-08';
+  const MONTH = '/squadra/agenda?modo=mese&data=2026-12-15';
+  const go = async (path) => {
+    router.navigate(path);
+    await flush(10);
+  };
+  const place = () => history.state?.navIndex;
+  const createsEvents = () => {
+    api.createItem = async (args) => item({ id: NEW_ID, kind: 'event', title: args.title, data: args.data });
+  };
+  const savesEvents = () => {
+    api.saveItem = async (args) => ({
+      status: 'ok',
+      item: item({ ...store.getItem(EVENT_IDS.team), version: 2, title: args.snapshot.title, data: args.snapshot.data }),
+    });
+  };
+  const openEventWindow = (id) => outlet.querySelector(`.ag-ev[data-event="${id}"]`).click();
+
+  describe('l indirizzo del calendario dopo il salvataggio', () => {
+    // Lunedì 7 dicembre 2026 alle 10 in Italia: il giorno da cui parte l agenda quando l indirizzo non ha una data.
+    const AFTER_SAVE_NOW = new Date(Date.UTC(2026, 11, 7, 9, 0, 0));
+    const CASES = [
+      // Senza data nell indirizzo l agenda mostra il periodo di oggi (lunedì 7 dicembre) e lo segue: resta così se mostra già l evento.
+      ['dall agenda senza scelte un evento di questa settimana lascia l indirizzo com è', '/squadra/agenda', { date: '2026-12-10' }, false, '/squadra/agenda'],
+      ['dall agenda senza scelte un evento della settimana dopo porta al suo giorno', '/squadra/agenda', { date: '2026-12-14' }, false, '/squadra/agenda?data=2026-12-14'],
+      ['sul telefono l elenco da oggi mostra ancora il 20 e resta com è', '/squadra/agenda', { date: '2026-12-20' }, true, '/squadra/agenda'],
+      ['sul telefono l elenco da oggi mostra ancora il 3 gennaio', '/squadra/agenda', { date: '2027-01-03' }, true, '/squadra/agenda'],
+      ['sul telefono l elenco da oggi non mostra più il 4 gennaio', '/squadra/agenda', { date: '2027-01-04' }, true, '/squadra/agenda?data=2027-01-04'],
+      ['solo il filtro: il mese di oggi resta com è per un giorno di dicembre', '/squadra/agenda?vista=miei&modo=mese', { date: '2026-12-31' }, false, '/squadra/agenda?vista=miei&modo=mese'],
+      ['la settimana che mostra già l evento resta com è', WEEK, { date: '2026-12-10' }, false, WEEK],
+      ['l ultimo giorno della settimana mostrata (domenica 13) la lascia com è', WEEK, { date: '2026-12-13' }, false, WEEK],
+      ['il lunedì dopo (14) sposta la settimana sul giorno dell evento', WEEK, { date: '2026-12-14' }, false, '/squadra/agenda?modo=settimana&data=2026-12-14'],
+      ['un evento spostato due settimane dopo porta la settimana con sé', WEEK, { date: '2026-12-21' }, false, '/squadra/agenda?modo=settimana&data=2026-12-21'],
+      ['il mese lascia com è un giorno della sua griglia anche se di novembre (30)', MONTH, { date: '2026-11-30' }, false, MONTH],
+      ['il mese si sposta per un giorno fuori dalla griglia (29 novembre)', MONTH, { date: '2026-11-29' }, false, '/squadra/agenda?modo=mese&data=2026-11-29'],
+      ['un evento di più giorni che entra nella settimana la lascia com è', WEEK, { date: '2026-12-05', end_date: '2026-12-08' }, false, WEEK],
+      ['vista e filtro restano, con il giorno nuovo', '/squadra/agenda?vista=miei&modo=giorno&data=2026-12-09', { date: '2026-12-10' }, false, '/squadra/agenda?vista=miei&modo=giorno&data=2026-12-10'],
+      ['l elenco dal primo dicembre mostra ancora il 28', '/squadra/agenda?modo=elenco&data=2026-12-01', { date: '2026-12-28' }, false, '/squadra/agenda?modo=elenco&data=2026-12-01'],
+      ['l elenco dal primo dicembre non mostra più il 29', '/squadra/agenda?modo=elenco&data=2026-12-01', { date: '2026-12-29' }, false, '/squadra/agenda?modo=elenco&data=2026-12-29'],
+      ['senza vista sul computer vale la settimana', '/squadra/agenda?data=2026-12-08', { date: '2026-12-20' }, false, '/squadra/agenda?data=2026-12-20'],
+      ['senza vista sul telefono vale l elenco, che mostra ancora il 20', '/squadra/agenda?data=2026-12-08', { date: '2026-12-20' }, true, '/squadra/agenda?data=2026-12-08'],
+      ['da una pagina che non è l agenda un evento di questa settimana apre l agenda di oggi', '/squadra/disponibilita?vista=miei', { date: '2026-12-10' }, false, '/squadra/agenda'],
+      ['da una pagina che non è l agenda un evento lontano apre l agenda sul suo giorno', '/squadra/disponibilita?vista=miei', { date: '2027-02-10' }, false, '/squadra/agenda?data=2027-02-10'],
+      ['un evento senza giorno valido non cambia l indirizzo', WEEK, { date: 'domani' }, false, WEEK],
+    ];
+    for (const [name, key, data, phone, expected] of CASES) {
+      it(name, () => assert.equal(editorEvent.agendaAfterSave(key, data, { phone, now: AFTER_SAVE_NOW }), expected));
+    }
+  });
+
+  it('un nuovo evento da un ora della settimana torna a quella settimana, al suo posto nella cronologia', async () => {
+    createsEvents();
+    await go(WEEK);
+    const at = place();
+    outlet.querySelector('.ag-slot[data-focus="slot-2026-12-10-9"]').click();
+    await flush(10);
+    assert.equal(location.hash, '#/nuovo/event?data=2026-12-10&dalle=9:00&alle=10:00');
+    assert.equal(place(), at + 1);
+    fill(outlet, { title: 'Prova' });
+    byText(outlet, 'button', 'Crea').click();
+    await flush(20);
+    assert.equal(location.hash, `#${WEEK}`);
+    assert.equal(place(), at, 'il modulo non resta dietro Indietro');
+    assert.ok(outlet.querySelector('.ag-col[data-date="2026-12-10"]'));
+    assert.equal(toasts(), 'Salvato: Evento.');
+  });
+
+  it('dopo il ritorno Indietro porta alla pagina prima del calendario, non al modulo', async () => {
+    createsEvents();
+    await go('/idee');
+    await go(WEEK);
+    outlet.querySelector('.ag-slot[data-focus="slot-2026-12-10-9"]').click();
+    await flush(10);
+    fill(outlet, { title: 'Prova' });
+    byText(outlet, 'button', 'Crea').click();
+    await flush(20);
+    assert.equal(location.hash, `#${WEEK}`);
+    history.back();
+    await flush(20);
+    assert.equal(location.hash, '#/idee');
+  });
+
+  it('una modifica dalla finestra dell evento nel mese torna allo stesso mese', async () => {
+    savesEvents();
+    await go(MONTH);
+    const at = place();
+    openEventWindow(EVENT_IDS.team);
+    byText(dialog(), 'a', 'Modifica').click();
+    await flush(10);
+    assert.equal(location.hash, `#/modifica/${EVENT_IDS.team}`);
+    typeInto(control(outlet, 'Fine'), '1170');
+    byText(outlet, 'button', 'Salva').click();
+    await flush(20);
+    assert.equal(location.hash, `#${MONTH}`);
+    assert.equal(place(), at);
+  });
+
+  it('una modifica aperta dalla pagina dell evento torna al calendario saltando anche quella pagina', async () => {
+    savesEvents();
+    await go(WEEK);
+    const at = place();
+    await go(`/elemento/${EVENT_IDS.team}`);
+    await go(`/modifica/${EVENT_IDS.team}`);
+    assert.equal(place(), at + 2);
+    typeInto(control(outlet, 'Fine'), '1170');
+    byText(outlet, 'button', 'Salva').click();
+    await flush(20);
+    assert.equal(location.hash, `#${WEEK}`);
+    assert.equal(place(), at);
+  });
+
+  it('un evento spostato in un altra settimana riporta al calendario su quella settimana, allo stesso posto', async () => {
+    savesEvents();
+    await go(WEEK);
+    const at = place();
+    await go(`/modifica/${EVENT_IDS.team}`);
+    typeInto(control(outlet, 'Giorno'), '2026-12-21');
+    byText(outlet, 'button', 'Salva').click();
+    await flush(20);
+    assert.equal(location.hash, '#/squadra/agenda?modo=settimana&data=2026-12-21');
+    assert.equal(place(), at);
+    assert.ok(outlet.querySelector('.ag-col[data-date="2026-12-21"]'));
+  });
+
+  it('dalla disponibilità («Fissa qui») il calendario prende il posto del modulo e Indietro torna alla disponibilità', async () => {
+    createsEvents();
+    await go('/squadra/disponibilita');
+    await go('/nuovo/event?data=2026-12-10&dalle=9&alle=10&chi=disponibilita');
+    const at = place();
+    fill(outlet, { title: 'Prova' });
+    byText(outlet, 'button', 'Crea').click();
+    await flush(20);
+    assert.equal(location.hash, '#/squadra/agenda?data=2026-12-10');
+    assert.equal(place(), at, 'nessuna voce nuova: il calendario sostituisce il modulo');
+    history.back();
+    await flush(20);
+    assert.equal(location.hash, '#/squadra/disponibilita');
+  });
+
+  it('Annulla su una modifica aperta dalla finestra torna al calendario senza voci nuove', async () => {
+    await go(MONTH);
+    const at = place();
+    openEventWindow(EVENT_IDS.team);
+    byText(dialog(), 'a', 'Modifica').click();
+    await flush(10);
+    byText(outlet, 'button', 'Annulla').click();
+    await flush(20);
+    assert.equal(location.hash, `#${MONTH}`);
+    assert.equal(place(), at);
   });
 });
 
@@ -471,7 +718,11 @@ describe('controlli prima di salvare un evento', () => {
 });
 
 describe('salvataggio di un evento', () => {
-  it('un nuovo evento si crea con il tipo event, i dati puliti e il messaggio, poi si apre la sua pagina', async () => {
+  // L orologio è lontano dai giorni degli eventi (mercoledì 10 marzo 2027): l agenda di oggi non li mostra, quindi dopo il
+  // salvataggio si apre sul loro giorno. Da un periodo che li mostra già l indirizzo resta com è (casi qui sopra).
+  beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date(Date.UTC(2027, 2, 10, 9, 0, 0)) }));
+  afterEach(() => mock.timers.reset());
+  it('un nuovo evento si crea con il tipo event, i dati puliti e il messaggio, poi si torna al calendario sul suo giorno', async () => {
     let created = null;
     api.createItem = async (args) => {
       created = args;
@@ -491,7 +742,7 @@ describe('salvataggio di un evento', () => {
       message: 'fissata dalla disponibilità',
       data: { date: DAY, start: 1080, end: 1140, participants: [ME, ADVISOR], place: 'https://meet.example.com/x', details: 'Portare i conti' },
     });
-    assert.equal(location.hash, `#/elemento/${NEW_ID}`);
+    assert.equal(location.hash, `#/squadra/agenda?data=${DAY}`);
     assert.equal(toasts(), 'Salvato: Evento.');
   });
 
@@ -536,7 +787,7 @@ describe('salvataggio di un evento', () => {
       place: 'https://meet.example.com/alfa',
       details: 'Portare le domande',
     });
-    assert.equal(location.hash, `#/elemento/${EVENT_IDS.team}`);
+    assert.equal(location.hash, '#/squadra/agenda?data=2026-12-09');
   });
 
   it('passare a tutto il giorno toglie inizio e fine', async () => {
