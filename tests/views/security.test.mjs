@@ -198,15 +198,16 @@ test('every public table in the schema has row level security', () => {
   assert.match(schema, /coalesce\(auth\.jwt\(\) ->> 'aal', ''\) = 'aal2'/);
 });
 
-test('the only grants to anon are the three functions of the public survey link', () => {
+test('the only grants to anon are the four functions of the public survey link', () => {
   const schema = readFileSync(join(ROOT, 'supabase/schema.sql'), 'utf8');
   const toAnon = [...schema.matchAll(/^grant ([^;]+?) to ([^;]+);$/gm)].filter((m) => /\banon\b/.test(m[2])).map((m) => m[1]);
   assert.deepEqual(toAnon, [
     'execute on function public.public_survey(text)',
     'execute on function public.submit_survey(text, jsonb, jsonb)',
     'execute on function public.survey_event(text, text)',
+    'execute on function public.public_survey_preview(text)',
   ]);
-  for (const name of ['public_survey', 'submit_survey', 'survey_event']) {
+  for (const name of ['public_survey', 'submit_survey', 'survey_event', 'public_survey_preview']) {
     const body = schema.match(new RegExp(`create or replace function public\\.${name}\\([^]*?\\$\\$;`))[0];
     assert.match(body, /security definer\nset search_path = ''/, `${name}: security definer con search_path vuoto`);
   }

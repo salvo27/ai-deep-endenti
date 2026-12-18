@@ -1,0 +1,10 @@
+# Worker del link condiviso dei questionari (worker/link.mjs). Si pubblica a mano: README.md «Link dei questionari».
+name = "questionari"
+main = "link.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Niente log delle richieste: il percorso contiene il codice del questionario.
+[observability]
+enabled = false

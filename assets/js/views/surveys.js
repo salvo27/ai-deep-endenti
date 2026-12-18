@@ -8,7 +8,10 @@ import { KINDS, newSurveyToken, statusLabel } from '../schema.js';
 import { canWrite, createItem, getItem, ideas, itemsOf, on, state, trackPresence } from '../store.js';
 import { navigate, setLeaveGuard } from '../router.js';
 import { estimateMinutes, minutesLabel } from '../public/survey-time.js';
-import { previewPage, questionWarnings, surveyWarnings } from '../survey-checks.js';
+import { questionWarnings, surveyWarnings } from '../survey-checks.js';
+import { drawPreview } from '../survey-preview.js';
+import { uploadSurveyPreview } from '../survey-images.js';
+import { CONFIG } from '../config.js';
 import { surveyTemplate } from '../survey-template.js';
 import { printSurvey } from '../survey-print.js';
 import { saveWithMerge } from './merge.js';
@@ -40,9 +43,28 @@ const PATHS = {
 
 const TABS = TAB_KEYS.map((key) => [key, t.page.tabs[key]]);
 
-// Link per chi risponde: la pagina pubblica accanto al sito, con il codice dopo #, nella copia con l'anteprima del colore scelto.
-export function shareLink(token, accent) {
-  return `${new URL(previewPage(accent), location.href).href}#${token}`;
+// Link per chi risponde: il Worker del link (worker/link.mjs) dà ai messaggi titolo e immagine, poi apre la pagina pubblica.
+export function shareLink(token) {
+  return `${CONFIG.surveyLinkUrl}/s/${token}`;
+}
+
+// Come appare il link nei messaggi. Chi può modificare carica l'immagine se manca: senza, il Worker usa quella generica.
+function previewCard(item, { writable }) {
+  const canvas = h('canvas', { class: 'sv-preview-image', role: 'img', 'aria-label': t.share.previewAlt(item.title) });
+  if (!drawPreview(canvas, item.title, item.data.appearance?.accent)) return null;
+  if (writable) uploadSurveyPreview(item, canvas).catch(() => {});
+  return h(
+    'div',
+    { class: 'stack' },
+    h('h3', null, t.share.preview),
+    h(
+      'figure',
+      { class: 'sv-preview' },
+      canvas,
+      h('figcaption', { class: 'sv-preview-text' }, h('strong', null, item.title), h('span', { class: 'muted small' }, new URL(CONFIG.surveyLinkUrl).host)),
+    ),
+    h('p', { class: 'muted small' }, t.share.previewHelp),
+  );
 }
 
 const askedCount = (survey) => (survey.data.questions || []).filter((q) => q.type !== SECTION).length;
@@ -65,7 +87,7 @@ async function copyLink(url, input, box) {
 }
 
 function linkBox(item, { compact = false } = {}) {
-  const url = shareLink(item.data.token, item.data.appearance?.accent);
+  const url = shareLink(item.data.token);
   const input = h('input', { class: 'input sv-link-input', type: 'text', value: url, readOnly: true, 'aria-label': t.link.label, onFocus: (e) => e.target.select() });
   const box = h(
     'div',
@@ -329,6 +351,7 @@ function sharePanel(item, { writable, onSaved }) {
       item.data.token
         ? [
             linkBox(item),
+            previewCard(item, { writable }),
             item.status === OPEN
               ? h('p', { class: 'small' }, texts.openHelp)
               : h('p', { class: 'banner banner-warn sv-closed' }, texts.closed(statusLabel('survey', item.status))),

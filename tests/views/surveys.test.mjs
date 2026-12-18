@@ -99,6 +99,7 @@ function useMe(userId = ME) {
 }
 
 beforeEach(async () => {
+  window.HTMLCanvasElement.prototype.getContext = () => null;
   useMe();
   [...boardItems(), ...surveyItems()].forEach((i) => store.applyItem(i));
   localStorage.clear();
@@ -206,7 +207,7 @@ test('the Questionari page lists every questionnaire with status, idea, complete
   assert.match(text(open), /Aperto.*Idea: Idea alfa.*Risposte complete: 4/);
   byText(open, 'button', 'Copia il link').click();
   await flush(2);
-  assert.deepEqual(copied, [`https://board.example/q-indaco.html#${TOKEN}`]);
+  assert.deepEqual(copied, [`https://questionari.fantropico-worker.workers.dev/s/${TOKEN}`]);
   assert.match(text(outlet.querySelector(`.sv-card[data-id="${S.draft}"]`)), /Mai aperto.*Il link si crea quando lo aprite/);
   assert.match(text(outlet.querySelector(`.sv-card[data-id="${S.other}"]`)), /Chiuso.*Risposte complete: 1.*Il link mostra «questionario chiuso»/);
 
@@ -234,7 +235,7 @@ test('when copying fails on a card the link appears selected, ready to copy by h
   await flush(2);
   const input = open.querySelector('.sv-link-input');
   assert.ok(input, 'il link compare nella scheda');
-  assert.equal(input.value, `https://board.example/q-indaco.html#${TOKEN}`);
+  assert.equal(input.value, `https://questionari.fantropico-worker.workers.dev/s/${TOKEN}`);
   assert.equal(document.activeElement, input);
   assert.deepEqual([input.selectionStart, input.selectionEnd], [0, input.value.length]);
   assert.match(text(document.body), /Copia non riuscita: il link è selezionato, copialo a mano/);
@@ -538,7 +539,7 @@ test('sharing: opening creates the link, the link is copied, closed and changed 
   assert.equal(saves[0].message, 'Stato: Bozza → Aperto');
   const token = saves[0].snapshot.data.token;
   assert.match(token, schema.SURVEY_TOKEN_RE);
-  const url = `https://board.example/q-indaco.html#${token}`;
+  const url = `https://questionari.fantropico-worker.workers.dev/s/${token}`;
   assert.equal(outlet.querySelector('.sv-link-input').value, url);
   assert.equal(byText(outlet, 'a', 'Apri').getAttribute('href'), url);
   assert.equal(byText(outlet, 'a', 'Apri').getAttribute('target'), '_blank');
@@ -560,6 +561,80 @@ test('sharing: opening creates the link, the link is copied, closed and changed 
   assert.equal(saves.length, 3);
   assert.notEqual(saves[2].snapshot.data.token, token);
   assert.match(saves[2].snapshot.data.token, schema.SURVEY_TOKEN_RE);
+});
+
+// A 2D context that keeps the texts written on the canvas, and JPEGs from toBlob.
+function drawableCanvas() {
+  const written = [];
+  const proto = window.HTMLCanvasElement.prototype;
+  proto.getContext = function getContext() {
+    const target = { font: '', measureText: (t) => ({ width: t.length * 20 }), fillText: (t) => written.push(t) };
+    return new Proxy(target, { get: (o, key) => (key in o ? o[key] : () => {}) });
+  };
+  proto.toBlob = function toBlob(callback, type) {
+    callback(new Blob(['jpeg'], { type }));
+  };
+  return written;
+}
+
+test('sharing: the preview of the link is drawn with title and colour, shown, and uploaded once', async () => {
+  const written = drawableCanvas();
+  const { previewPath } = await import('../../assets/js/survey-preview.js');
+  const path = await previewPath(S.open, 'Turni in corsia', LOOK.accent);
+  const asked = [];
+  const uploads = [];
+  api.surveyImageExists = async (p) => {
+    asked.push(p);
+    return false;
+  };
+  api.uploadSurveyImage = async (p, blob) => uploads.push([p, blob]);
+  await visit(`#/questionario/${S.open}/condividi`);
+  await flush(10);
+  const preview = outlet.querySelector('.sv-preview');
+  assert.ok(preview, 'anteprima non mostrata');
+  assert.ok(preview.querySelector('canvas.sv-preview-image'));
+  assert.match(text(preview), /Turni in corsia.*questionari\.fantropico-worker\.workers\.dev/);
+  assert.ok(written.includes('Turni in corsia'), 'titolo non disegnato');
+  assert.deepEqual(asked, [path]);
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0][0], path);
+  assert.equal(uploads[0][1].type, 'image/jpeg');
+
+  api.surveyImageExists = async () => true;
+  await visit(`#/questionario/${S.open}/domande`);
+  await visit(`#/questionario/${S.open}/condividi`);
+  await flush(10);
+  assert.equal(uploads.length, 1, 'un\'immagine già caricata si ricarica');
+});
+
+test('sharing: whoever only reads sees the preview and uploads nothing; a failed upload changes nothing on the page', async () => {
+  drawableCanvas();
+  api.surveyImageExists = async () => assert.fail('chi legge soltanto controlla l\'immagine');
+  api.uploadSurveyImage = async () => assert.fail('chi legge soltanto carica l\'immagine');
+  useMe(ADVISOR);
+  [...boardItems(), ...surveyItems()].forEach((i) => store.applyItem(i));
+  await visit(`#/questionario/${S.open}/condividi`);
+  await flush(10);
+  assert.ok(outlet.querySelector('.sv-preview'));
+
+  useMe();
+  [...boardItems(), ...surveyItems()].forEach((i) => store.applyItem(i));
+  api.surveyImageExists = async () => false;
+  api.uploadSurveyImage = async () => {
+    throw new Error('rete');
+  };
+  await visit(`#/questionario/${S.open}/condividi`);
+  await flush(10);
+  assert.ok(outlet.querySelector('.sv-preview'));
+  assert.doesNotMatch(text(document.body), /rete/);
+});
+
+test('sharing: without a 2D canvas there is no preview and nothing is uploaded', async () => {
+  api.surveyImageExists = async () => assert.fail('controllo senza immagine');
+  await visit(`#/questionario/${S.open}/condividi`);
+  await flush(10);
+  assert.equal(outlet.querySelector('.sv-preview'), null);
+  assert.ok(outlet.querySelector('.sv-link-input'), 'il link resta');
 });
 
 test('opening a questionnaire with brackets left asks first, without blocking', async () => {
@@ -756,7 +831,7 @@ test('advisors see every tab read-only', async () => {
   await visit(`#/questionario/${S.open}/condividi`);
   assert.equal(outlet.querySelector('.sv-status'), null);
   assert.equal(byText(outlet, 'button', 'Cambia link'), null);
-  assert.equal(outlet.querySelector('.sv-link-input').value, `https://board.example/q-indaco.html#${TOKEN}`);
+  assert.equal(outlet.querySelector('.sv-link-input').value, `https://questionari.fantropico-worker.workers.dev/s/${TOKEN}`);
 
   await visit(`#/questionario/${S.open}/risposte`);
   assert.equal(byText(outlet, 'button', 'Cancella'), null);

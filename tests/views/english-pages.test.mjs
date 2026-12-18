@@ -315,6 +315,8 @@ const responses = () =>
 
 function fakeApi() {
   api.listRevisions = async () => feed();
+  // The link preview of the Share tab is drawn on a canvas, then uploaded once: here it is already there.
+  api.surveyImageExists = async () => true;
   api.itemHistory = async (id) => (id === ID.experiment ? experimentHistory() : ideaHistory());
   api.listComments = async (ids) =>
     [ids].flat().slice(0, 1).flatMap((id) => [
@@ -431,9 +433,14 @@ function readable(top) {
   return parts.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
+// A web address or host on its own (the share link of a survey, its host under the preview) is not text to translate.
+const ADDRESS = /^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i;
+
 // Each Italian word with the text it was found in, so a failure says where to look.
 function italianOn(top) {
-  return readable(top).flatMap((part) => italianWords(part).map((word) => `${word}: ${part.slice(0, 120)}`));
+  return readable(top)
+    .filter((part) => !ADDRESS.test(part))
+    .flatMap((part) => italianWords(part).map((word) => `${word}: ${part.slice(0, 120)}`));
 }
 
 // --- Every route ---------------------------------------------------------------------------------------------------
@@ -597,7 +604,14 @@ const PAGES = [
 
 // --- The test -------------------------------------------------------------------------------------------------------
 
+// jsdom has no 2D canvas: a context that draws nothing, so the Share tab shows its link preview with its texts.
+function drawableCanvas() {
+  window.HTMLCanvasElement.prototype.getContext = () =>
+    new Proxy({ font: '', measureText: (t) => ({ width: t.length * 20 }) }, { get: (o, key) => (key in o ? o[key] : () => {}) });
+}
+
 beforeEach(() => {
+  drawableCanvas();
   fakeApi();
   inProject();
   localStorage.clear();

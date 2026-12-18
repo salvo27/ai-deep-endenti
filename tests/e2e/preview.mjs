@@ -169,6 +169,8 @@ api.activityFeed = async () => ({
 localStorage.setItem(`bdp:notificheLette:${ME}`, JSON.stringify(new Date(Date.now() - 2 * 3600e3).toISOString()));
 api.commentCounts = async () => store.state.commentCounts;
 api.surveyFunnel = async () => ({ views: 48, starts: 14, partial: 2, completed: 10 });
+// The link preview of the Share tab is already uploaded: no request leaves the local server.
+api.surveyImageExists = async () => true;
 api.listSurveyResponses = async () => surveyResponses;
 api.deleteSurveyResponses = async () => 0;
 

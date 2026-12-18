@@ -658,6 +658,13 @@ export const api = {
     return response.blob();
   },
 
+  // L'anteprima del link si carica una volta sola: basta sapere se il file c'è già.
+  async surveyImageExists(path) {
+    const { data } = supabase.storage.from(SURVEY_BUCKET).getPublicUrl(path);
+    const response = await fetch(data.publicUrl, { method: 'HEAD', cache: 'no-store' });
+    return response.ok;
+  },
+
   async removeSurveyImages(paths) {
     if (!paths.length) return;
     const { error } = await supabase.storage.from(SURVEY_BUCKET).remove(paths);

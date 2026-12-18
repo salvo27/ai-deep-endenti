@@ -54,3 +54,6 @@ playwright-report/
 
 # Anteprima locale con dati finti
 dev/
+
+# Cartella locale di wrangler (Worker del link dei questionari)
+.wrangler/

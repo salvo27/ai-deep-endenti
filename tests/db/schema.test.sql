@@ -175,14 +175,14 @@ begin
 end
 $$;
 
-\echo 'ok - anon esegue solo le tre funzioni del link pubblico dei questionari e non ha permessi su tabelle e sequenze'
+\echo 'ok - anon esegue solo le quattro funzioni del link pubblico dei questionari e non ha permessi su tabelle e sequenze'
 do $$
 begin
   assert (
     select array_agg(p.proname::text order by p.proname)
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
-  ) = array['public_survey', 'submit_survey', 'survey_event'], 'anon esegue altre funzioni';
+  ) = array['public_survey', 'public_survey_preview', 'submit_survey', 'survey_event'], 'anon esegue altre funzioni';
   assert not exists (
     select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and (

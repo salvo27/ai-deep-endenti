@@ -107,6 +107,7 @@ function useMe(userId = ME) {
 }
 
 beforeEach(async () => {
+  window.HTMLCanvasElement.prototype.getContext = () => null;
   useMe();
   localStorage.clear();
   saves = [];
@@ -242,7 +243,7 @@ describe('elenco dei questionari in inglese', () => {
     const open = () => outlet.querySelector(`.sv-card[data-id="${S.open}"]`);
     byText(open(), 'button', 'Copy link').click();
     await flush(2);
-    assert.deepEqual(copied, [`https://board.example/q-indaco.html#${TOKEN}`]);
+    assert.deepEqual(copied, [`https://questionari.fantropico-worker.workers.dev/s/${TOKEN}`]);
     assert.match(toasts(), /Link copied\./);
     assert.equal(byText(open(), 'a', 'Open').getAttribute('target'), '_blank');
 
@@ -388,7 +389,7 @@ describe('scheda Condividi in inglese', () => {
     assert.equal(saves[0].message, `Status: ${schema.statusLabel('survey', 'bozza')} → ${schema.statusLabel('survey', 'aperto')}`);
     const body = text(outlet);
     assert.match(body, /Anyone with the link can respond\./);
-    assert.match(body, /Whoever opens the link answers without an account\. Share it where the people you are looking for are\. The preview in messages \(WhatsApp, Telegram, email\) takes the colour chosen in Appearance and settings\./);
+    assert.match(body, /Whoever opens the link answers without an account\. Share it where the people you are looking for are\./);
     assert.match(body, /Useful if the link ended up where it should not have: the old one stops working\./);
     assertNoItalianSentence('condividi aperto');
 

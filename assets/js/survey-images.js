@@ -1,6 +1,7 @@
 import { api } from './lib/api.js';
 import { resizeNoteImage } from './notes.js';
 import { canWrite, currentProjectId, readLocal, writeLocal } from './store.js';
+import { previewPath } from './survey-preview.js';
 
 // Immagine della schermata iniziale dei questionari: JPEG ridotto e ripulito nel browser come quelli delle note,
 // nello spazio pubblico «questionari-immagini», percorso <questionario>/<uuid>.jpg.
@@ -11,6 +12,16 @@ export async function uploadSurveyCover(surveyId, file) {
   await api.uploadSurveyImage(path, blob);
   urls.set(path, Promise.resolve(URL.createObjectURL(blob)));
   return path;
+}
+
+// Anteprima del link già disegnata su canvas: si carica solo se manca, al percorso che il Worker cerca.
+export async function uploadSurveyPreview(survey, canvas) {
+  const path = await previewPath(survey.id, survey.title, survey.data?.appearance?.accent);
+  if (await api.surveyImageExists(path)) return false;
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+  if (!blob) return false;
+  await api.uploadSurveyImage(path, blob);
+  return true;
 }
 
 const urls = new Map();

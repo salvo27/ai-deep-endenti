@@ -1833,6 +1833,22 @@ create policy survey_images_delete on storage.objects
   for delete to authenticated
   using (bucket_id = 'questionari-immagini' and public.can_write(public.storage_project(name)));
 
+-- Anteprima del link (WhatsApp, Telegram, email): un JPEG con titolo e colore, disegnato e caricato dal sito, in un percorso
+-- che dipende solo da questionario, titolo e colore. Lo stesso calcolo è in assets/js/survey-preview.js.
+create or replace function public.survey_preview_path(p_survey uuid, p_title text, p_data jsonb)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_survey::text || '/' || substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-' || substr(h, 13, 4) || '-' || substr(h, 17, 4) || '-' || substr(h, 21, 12) || '.jpg'
+  from (
+    select encode(sha256(convert_to(concat_ws(E'\n', 'anteprima-v1', p_survey::text, p_title,
+      case when p_data -> 'appearance' ->> 'accent' ~ '^#[0-9a-f]{6}$' then p_data -> 'appearance' ->> 'accent' else '#3b4bc8' end
+    ), 'UTF8')), 'hex') as h
+  ) x
+$$;
+
 -- Immagini di un progetto che nessun suo questionario usa più (cestino compreso). Senza elenco: quelle caricate da più
 -- di 24 ore (le altre possono essere in un questionario non ancora salvato). Il sito poi le cancella con le API di Storage.
 create or replace function public.survey_image_orphans(p_project uuid, p_paths text[] default null)
@@ -1851,7 +1867,7 @@ as $$
     and not exists (
       select 1 from public.items i
       where i.project_id = p_project and i.kind = 'survey'
-        and o.name in (i.data -> 'cover' ->> 'path', i.data -> 'thanks_image' ->> 'path')
+        and o.name in (i.data -> 'cover' ->> 'path', i.data -> 'thanks_image' ->> 'path', public.survey_preview_path(i.id, i.title, i.data))
     )
 $$;
 
@@ -2908,6 +2924,27 @@ begin
 end
 $$;
 
+-- Per il Worker del link condiviso: solo titolo e percorso dell'anteprima, e solo per i questionari aperti.
+create or replace function public.public_survey_preview(p_token text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  s public.items;
+begin
+  select * into s from public.survey_by_token(p_token);
+  if s.id is null then
+    return jsonb_build_object('status', 'non_trovato');
+  elsif s.status is distinct from 'aperto' then
+    return jsonb_build_object('status', 'chiuso');
+  end if;
+  return jsonb_build_object('status', 'aperto', 'title', s.title, 'image', public.survey_preview_path(s.id, s.title, s.data));
+end
+$$;
+
 -- Salvataggio dalla pagina pubblica, una schermata alla volta. Tutto si controlla qui, contro le domande salvate:
 -- il browser può mentire. Ogni chiamata porta tutte le risposte date finora e sostituisce quelle salvate per la sessione.
 -- p_meta: session (uuid v4 della compilazione), final (ultimo invio), duration_seconds, device ('telefono' o 'computer'),
@@ -3381,12 +3418,15 @@ revoke execute on function public.survey_public_questions(jsonb) from public, an
 revoke execute on function public.survey_by_token(text) from public, anon, authenticated;
 revoke execute on function public.survey_client(uuid) from public, anon, authenticated, service_role;
 revoke execute on function public.survey_error(text, text) from public, anon, authenticated;
+revoke execute on function public.survey_preview_path(uuid, text, jsonb) from public, anon, authenticated;
 revoke execute on function public.public_survey(text) from public;
 revoke execute on function public.submit_survey(text, jsonb, jsonb) from public;
 revoke execute on function public.survey_event(text, text) from public;
+revoke execute on function public.public_survey_preview(text) from public;
 grant execute on function public.public_survey(text) to anon, authenticated;
 grant execute on function public.submit_survey(text, jsonb, jsonb) to anon, authenticated;
 grant execute on function public.survey_event(text, text) to anon, authenticated;
+grant execute on function public.public_survey_preview(text) to anon, authenticated;
 
 -- Le funzioni delle email: solo la chiave di servizio (Edge Function notify); notify_call solo pg_cron.
 revoke execute on function public.notify_recipients() from public, anon, authenticated;
