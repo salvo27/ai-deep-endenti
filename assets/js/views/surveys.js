@@ -10,7 +10,7 @@ import { navigate, setLeaveGuard } from '../router.js';
 import { estimateMinutes, minutesLabel } from '../public/survey-time.js';
 import { questionWarnings, surveyWarnings } from '../survey-checks.js';
 import { drawPreview } from '../survey-preview.js';
-import { uploadSurveyPreview } from '../survey-images.js';
+import { surveyCoverUrl, uploadSurveyPreview } from '../survey-images.js';
 import { CONFIG } from '../config.js';
 import { surveyTemplate } from '../survey-template.js';
 import { printSurvey } from '../survey-print.js';
@@ -48,11 +48,21 @@ export function shareLink(token) {
   return `${CONFIG.surveyLinkUrl}/s/${token}`;
 }
 
-// Come appare il link nei messaggi. Chi può modificare carica l'immagine se manca: senza, il Worker usa quella generica.
+// Come appare il link nei messaggi: l'immagine propria del questionario, se c'è, o quella disegnata dal sito. Chi può
+// modificare carica quella disegnata se manca: senza, il Worker usa quella generica.
 function previewCard(item, { writable }) {
-  const canvas = h('canvas', { class: 'sv-preview-image', role: 'img', 'aria-label': t.share.previewAlt(item.title) });
-  if (!drawPreview(canvas, item.title, item.data.appearance?.accent)) return null;
-  if (writable) uploadSurveyPreview(item, canvas).catch(() => {});
+  const own = item.data.preview_image;
+  let image;
+  if (own) {
+    image = h('img', { class: 'sv-preview-image', alt: own.alt || t.share.previewAlt(item.title) });
+    surveyCoverUrl(own.path).then((url) => {
+      if (url) image.src = url;
+    });
+  } else {
+    image = h('canvas', { class: 'sv-preview-image', role: 'img', 'aria-label': t.share.previewAlt(item.title) });
+    if (!drawPreview(image, item.title, item.data.appearance?.accent)) return null;
+    if (writable) uploadSurveyPreview(item, image).catch(() => {});
+  }
   return h(
     'div',
     { class: 'stack' },
@@ -60,10 +70,10 @@ function previewCard(item, { writable }) {
     h(
       'figure',
       { class: 'sv-preview' },
-      canvas,
+      image,
       h('figcaption', { class: 'sv-preview-text' }, h('strong', null, item.title), h('span', { class: 'muted small' }, new URL(CONFIG.surveyLinkUrl).host)),
     ),
-    h('p', { class: 'muted small' }, t.share.previewHelp),
+    h('p', { class: 'muted small' }, own ? t.share.previewOwnHelp : t.share.previewHelp),
   );
 }
 

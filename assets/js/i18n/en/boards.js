@@ -534,6 +534,7 @@ export const boards = {
     token: 'Public link',
     coverImage: 'Start screen image',
     thanksImage: 'Thank-you image',
+    previewImage: 'Link preview image',
     imageAlt: 'description',
     imageUploaded: 'image uploaded',
     expensePeople: 'People',

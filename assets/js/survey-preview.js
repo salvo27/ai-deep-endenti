@@ -19,6 +19,16 @@ const CARD = { w: 380, pad: 22, row: 48, gap: 12 };
 const CARD_HEIGHT = CARD.pad * 2 + CARD.row * 3 + CARD.gap * 2;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 
+// Parte dell'immagine propria che entra nell'anteprima: tagliata al centro nella forma 1200 × 630, mai schiacciata.
+export function previewCrop(width, height) {
+  if (width * PREVIEW_HEIGHT > height * PREVIEW_WIDTH) {
+    const sw = Math.round((height * PREVIEW_WIDTH) / PREVIEW_HEIGHT);
+    return { sx: Math.round((width - sw) / 2), sy: 0, sw, sh: height };
+  }
+  const sh = Math.round((width * PREVIEW_HEIGHT) / PREVIEW_WIDTH);
+  return { sx: 0, sy: Math.round((height - sh) / 2), sw: width, sh };
+}
+
 export const previewAccent = (accent) => (ACCENT_RE.test(accent) ? accent : SURVEY_ACCENT);
 
 export async function previewPath(surveyId, title, accent) {

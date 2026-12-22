@@ -470,7 +470,7 @@ test('the start screen image is reduced in the browser, uploaded to the survey s
     assert.deepEqual(saves[0].snapshot.data.cover, { path, alt: 'Il gruppo davanti all\'università' });
     byText(outlet, 'button', 'Togli').click();
     assert.ok(outlet.querySelector('.sv-cover-thumb.is-empty'));
-    assert.equal([...outlet.querySelectorAll('button')].filter((b) => text(b) === 'Scegli un\'immagine').length, 2, 'copertina e grazie');
+    assert.equal([...outlet.querySelectorAll('button')].filter((b) => text(b) === 'Scegli un\'immagine').length, 3, 'copertina, grazie e anteprima del link');
 
     assert.match(text(outlet), /Immagine del grazie/);
     const thanksInput = outlet.querySelectorAll('input[type="file"]')[1];
@@ -627,6 +627,63 @@ test('sharing: whoever only reads sees the preview and uploads nothing; a failed
   await flush(10);
   assert.ok(outlet.querySelector('.sv-preview'));
   assert.doesNotMatch(text(document.body), /rete/);
+});
+
+test('the link preview can be an image of one\'s own: cut in the middle to 1200 × 630, uploaded and saved', async () => {
+  const proto = window.HTMLCanvasElement.prototype;
+  const saved = { bitmap: globalThis.createImageBitmap, url: URL.createObjectURL };
+  const drawn = [];
+  globalThis.createImageBitmap = async () => ({ width: 2000, height: 2000, close() {} });
+  proto.getContext = () => ({ drawImage: (...args) => drawn.push(args.slice(1)) });
+  proto.toBlob = function toBlob(callback, type) {
+    callback(new Blob([`jpeg ${this.width}x${this.height}`], { type }));
+  };
+  URL.createObjectURL = () => 'blob:anteprima';
+  const uploads = [];
+  api.uploadSurveyImage = async (path, blob) => uploads.push([path, blob]);
+  try {
+    await visit(`#/questionario/${S.open}/aspetto`);
+    assert.match(text(outlet), /Anteprima nei messaggi.*1200 × 630/);
+    const input = outlet.querySelectorAll('input[type="file"]')[2];
+    Object.defineProperty(input, 'files', { value: [new window.File(['x'], 'invito.png', { type: 'image/png' })], configurable: true });
+    input.dispatchEvent(new window.Event('change'));
+    await flush(10);
+    assert.equal(uploads.length, 1);
+    const [path, blob] = uploads[0];
+    assert.match(path, new RegExp(`^${S.open}/[0-9a-f-]{36}\\.jpg$`));
+    assert.equal(await blob.text(), 'jpeg 1200x630');
+    assert.deepEqual(drawn[0], [0, 475, 2000, 1050, 0, 0, 1200, 630], 'tagliata al centro, non schiacciata');
+    typeInto(outlet.querySelectorAll('.sv-cover')[2].querySelector('input[type="text"]'), 'Invito al questionario');
+    byText(outlet, '.save-bar button', 'Salva').click();
+    await flush(5);
+    assert.deepEqual(saves[0].snapshot.data.preview_image, { path, alt: 'Invito al questionario' });
+  } finally {
+    Object.assign(globalThis, { createImageBitmap: saved.bitmap });
+    URL.createObjectURL = saved.url;
+  }
+});
+
+test('sharing: with an image of its own the link shows it, and nothing is drawn or uploaded', async () => {
+  drawableCanvas();
+  const own = `${S.open}/cccccccc-0000-4000-8000-000000000003.jpg`;
+  const current = store.getItem(S.open);
+  store.applyItem(item({ ...current, version: current.version + 1, data: { ...current.data, preview_image: { path: own, alt: 'Invito' } } }));
+  const saved = URL.createObjectURL;
+  URL.createObjectURL = () => 'blob:propria';
+  api.downloadSurveyImage = async () => new Blob(['jpeg'], { type: 'image/jpeg' });
+  api.surveyImageExists = async () => assert.fail('con un\'immagine propria non si controlla quella disegnata');
+  api.uploadSurveyImage = async () => assert.fail('con un\'immagine propria non si carica quella disegnata');
+  try {
+    await visit(`#/questionario/${S.open}/condividi`);
+    await flush(10);
+    const preview = outlet.querySelector('.sv-preview');
+    assert.equal(preview.querySelector('canvas'), null);
+    assert.equal(preview.querySelector('img.sv-preview-image').getAttribute('src'), 'blob:propria');
+    assert.equal(preview.querySelector('img.sv-preview-image').getAttribute('alt'), 'Invito');
+    assert.match(text(outlet), /immagine scelta in «Aspetto e impostazioni»/);
+  } finally {
+    URL.createObjectURL = saved;
+  }
 });
 
 test('sharing: without a 2D canvas there is no preview and nothing is uploaded', async () => {

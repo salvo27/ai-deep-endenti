@@ -601,7 +601,7 @@ describe('scheda Domande in inglese', () => {
 describe('scheda Aspetto e impostazioni in inglese', () => {
   it('impostazioni, aspetto e immagini sono in inglese, con le scelte consigliate e i loro motivi', async () => {
     await visit(`#/questionario/${S.open}/aspetto`);
-    assert.deepEqual([...outlet.querySelectorAll('.survey-settings h2')].map(text), ['Settings', 'Appearance', 'Start screen image', 'Thank you image']);
+    assert.deepEqual([...outlet.querySelectorAll('.survey-settings h2')].map(text), ['Settings', 'Appearance', 'Start screen image', 'Thank you image', 'Preview in messages']);
     assert.deepEqual(labels(outlet), ['Title', 'Linked experiment (optional)', 'Layout', 'Progress', 'Theme', 'Colour', 'Preview']);
     assert.match(text(field(outlet, 'Title')), /Respondents see it too\./);
     assert.equal(field(outlet, 'Linked experiment (optional)').querySelector('option[value=""]').textContent, 'None');

@@ -11,7 +11,7 @@ import { accentTokens } from '../public/survey-colors.js';
 import { ACCENT_PALETTE, accentCheck, countByRole, fmtRatio, hasBrackets, questionWarnings, surveyWarnings } from '../survey-checks.js';
 import { SCALE_PRESETS, convertQuestion, duplicateQuestion, newQuestion, newRowId, presetLabels, scaleFromLabels } from '../survey-template.js';
 import { saveWithMerge } from './merge.js';
-import { surveyCoverUrl, uploadSurveyCover } from '../survey-images.js';
+import { surveyCoverUrl, uploadSurveyCover, uploadSurveyPreviewImage } from '../survey-images.js';
 
 const t = tx.surveyEditor;
 const TYPE_LABELS = Object.fromEntries(QUESTION_TYPES);
@@ -602,7 +602,7 @@ function choiceGroup(legend, name, entries, value, onPick, { recommended, reason
 }
 
 // Immagine del questionario (copertina o grazie): anteprima, scelta, descrizione per chi non la vede e rimozione.
-function imagePicker({ item, data, session, key, empty, placeholder }) {
+function imagePicker({ item, data, session, key, empty, placeholder, upload = uploadSurveyCover }) {
   const texts = t.settings;
   const host = h('div', { class: 'sv-cover' });
   const status = h('span', { class: 'muted small', role: 'status' });
@@ -616,7 +616,7 @@ function imagePicker({ item, data, session, key, empty, placeholder }) {
       if (!file) return;
       status.textContent = texts.uploading;
       try {
-        const path = await uploadSurveyCover(item.id, file);
+        const path = await upload(item.id, file);
         data[key] = { path, alt: data[key]?.alt || '' };
         status.textContent = texts.uploaded;
         session.changed();
@@ -689,6 +689,7 @@ export function settingsPanel(item, { writable, onSaved }) {
   const swatches = h('div', { class: 'sv-swatches', role: 'radiogroup', 'aria-label': texts.swatches });
   const coverPicker = imagePicker({ item, data, session, key: 'cover', empty: texts.coverEmpty, placeholder: texts.coverPlaceholder });
   const thanksPicker = imagePicker({ item, data, session, key: 'thanks_image', empty: texts.thanksEmpty, placeholder: texts.thanksPlaceholder });
+  const linkPicker = imagePicker({ item, data, session, key: 'preview_image', empty: texts.linkImageEmpty, placeholder: texts.linkImagePlaceholder, upload: uploadSurveyPreviewImage });
 
   const renderSwatches = () =>
     mount(
@@ -823,6 +824,13 @@ export function settingsPanel(item, { writable, onSaved }) {
       h('h2', null, texts.thanksTitle),
       h('p', { class: 'sv-reason' }, texts.thanksHelp),
       thanksPicker,
+    ),
+    h(
+      'section',
+      { class: 'card stack' },
+      h('h2', null, texts.linkImageTitle),
+      h('p', { class: 'sv-reason' }, texts.linkImageHelp),
+      linkPicker,
     ),
   );
 

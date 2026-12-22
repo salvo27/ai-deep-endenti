@@ -2,9 +2,10 @@
 -- with the title and the colour and uploads it next to the cover images, at a path that depends only on survey, title
 -- and colour (survey_preview_path, the same computation as assets/js/survey-preview.js); the Worker of the share link asks
 -- public_survey_preview for the title and that path, only for open surveys. The current preview is never an orphan.
+-- A survey can have its own preview image instead (data.preview_image, uploaded like the cover): then that one is used.
 --   P "Alfa": a admin, c advisor; Q "Beta": d admin
 begin;
-select plan(17);
+select plan(25);
 
 create schema lp;
 grant usage on schema lp to anon, authenticated, service_role;
@@ -112,8 +113,60 @@ select is(
 );
 
 -- =========================================================================
+-- An image of one's own instead of the drawn one
+-- =========================================================================
+
+select tests.login('a');
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', '{"preview_image":{"path":"https://altro.example/x.jpg"}}', %L)$q$, lp.id('P'), lp.id('idea')),
+  '22023', 'invalid_survey_image', 'an image of one''s own is only a file of the survey images'
+);
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', '{"preview_image":{"path":"aaaaaaaa-0000-4000-8000-000000000001/bbbbbbbb-0000-4000-8000-000000000002.jpg","url":"https://altro.example"}}', %L)$q$, lp.id('P'), lp.id('idea')),
+  '22023', 'invalid_survey_image', 'with nothing but its path and its description'
+);
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', '{"preview_image":"aaaaaaaa-0000-4000-8000-000000000001/bbbbbbbb-0000-4000-8000-000000000002.jpg"}', %L)$q$, lp.id('P'), lp.id('idea')),
+  '22023', 'invalid_survey_image', 'and as an object'
+);
+select is(
+  (public.save_item(lp.id('open'), (select version from public.items where id = lp.id('open')), 'Turni in reparto', 'aperto',
+    (select data from public.items where id = lp.id('open')) || jsonb_build_object('preview_image', jsonb_build_object('path', lp.id('open') || '/cccccccc-0000-4000-8000-000000000003.jpg', 'alt', 'Il gruppo')),
+    lp.id('idea'))) ->> 'status',
+  'ok',
+  'whoever edits the survey gives it an image of its own'
+);
+select tests.anon();
+select is(
+  public.public_survey_preview('TokenAnteprimaAperto01') ->> 'image',
+  lp.id('open') || '/cccccccc-0000-4000-8000-000000000003.jpg',
+  'the link shows that image instead of the drawn one'
+);
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.public_survey_preview('TokenAnteprimaAperto01')) k),
+  array['image', 'status', 'title'],
+  'and still nothing else'
+);
+select tests.logout();
+insert into storage.objects (bucket_id, name) values ('questionari-immagini', lp.id('open') || '/cccccccc-0000-4000-8000-000000000003.jpg');
+select tests.login('a');
+select is(
+  (select count(*)::integer from public.survey_image_orphans(lp.id('P'), array[lp.id('open') || '/cccccccc-0000-4000-8000-000000000003.jpg'])),
+  0,
+  'the image of its own is in use'
+);
+select tests.anon();
+select is(
+  public.public_survey('TokenAnteprimaAperto01') ? 'preview_image',
+  false,
+  'the survey page does not get it: only the link needs it'
+);
+
+-- =========================================================================
 -- Who uploads a preview
 -- =========================================================================
+
+select tests.login('a');
 
 select lives_ok(
   format($q$insert into storage.objects (bucket_id, name) values ('questionari-immagini', %L)$q$, lp.preview('open', 'Nuovo titolo', '{}')),

@@ -747,6 +747,17 @@ begin
        end) then
       raise exception 'invalid_survey_image' using errcode = '22023';
     end if;
+    -- Immagine propria dell'anteprima del link, al posto di quella disegnata dal sito: come le altre due.
+    if new.data ? 'preview_image' and (case
+         when jsonb_typeof(new.data -> 'preview_image') = 'object' then
+           jsonb_typeof(new.data -> 'preview_image' -> 'path') is distinct from 'string'
+           or (new.data -> 'preview_image' ->> 'path') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$'
+           or (new.data -> 'preview_image' ? 'alt' and (jsonb_typeof(new.data -> 'preview_image' -> 'alt') <> 'string' or char_length(new.data -> 'preview_image' ->> 'alt') > 200))
+           or exists (select 1 from jsonb_object_keys(new.data -> 'preview_image') k where k not in ('path', 'alt'))
+         else true
+       end) then
+      raise exception 'invalid_survey_image' using errcode = '22023';
+    end if;
     if new.data ? 'experiment_id' then
       if jsonb_typeof(new.data -> 'experiment_id') <> 'string'
          or (new.data ->> 'experiment_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
@@ -1867,7 +1878,7 @@ as $$
     and not exists (
       select 1 from public.items i
       where i.project_id = p_project and i.kind = 'survey'
-        and o.name in (i.data -> 'cover' ->> 'path', i.data -> 'thanks_image' ->> 'path', public.survey_preview_path(i.id, i.title, i.data))
+        and o.name in (i.data -> 'cover' ->> 'path', i.data -> 'thanks_image' ->> 'path', i.data -> 'preview_image' ->> 'path', public.survey_preview_path(i.id, i.title, i.data))
     )
 $$;
 
@@ -2924,7 +2935,8 @@ begin
 end
 $$;
 
--- Per il Worker del link condiviso: solo titolo e percorso dell'anteprima, e solo per i questionari aperti.
+-- Per il Worker del link condiviso: solo titolo e percorso dell'anteprima (quella propria, se c'è, o quella disegnata dal
+-- sito), e solo per i questionari aperti.
 create or replace function public.public_survey_preview(p_token text)
 returns jsonb
 language plpgsql
@@ -2941,7 +2953,11 @@ begin
   elsif s.status is distinct from 'aperto' then
     return jsonb_build_object('status', 'chiuso');
   end if;
-  return jsonb_build_object('status', 'aperto', 'title', s.title, 'image', public.survey_preview_path(s.id, s.title, s.data));
+  return jsonb_build_object('status', 'aperto', 'title', s.title, 'image', case
+    when s.data -> 'preview_image' ->> 'path' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$'
+      then s.data -> 'preview_image' ->> 'path'
+    else public.survey_preview_path(s.id, s.title, s.data)
+  end);
 end
 $$;
 

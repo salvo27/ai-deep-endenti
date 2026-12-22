@@ -416,7 +416,7 @@ export const KINDS = {
       surveyField('progress', 'select', { options: SURVEY_PROGRESS }),
       surveyField('experiment_id', 'experiment'),
     ],
-    extraKeys: ['show_time', 'appearance', 'cover', 'thanks_image', 'token', 'questions'],
+    extraKeys: ['show_time', 'appearance', 'cover', 'thanks_image', 'preview_image', 'token', 'questions'],
   },
   note: {
     label: K.note.label,
@@ -926,6 +926,8 @@ function sanitizeSurvey(raw) {
   if (cover) data.cover = cover;
   const thanksImage = sanitizeCover(raw.thanks_image);
   if (thanksImage) data.thanks_image = thanksImage;
+  const previewImage = sanitizeCover(raw.preview_image);
+  if (previewImage) data.preview_image = previewImage;
   if (isUuid(raw.experiment_id)) data.experiment_id = raw.experiment_id;
   if (typeof raw.token === 'string' && SURVEY_TOKEN_RE.test(raw.token)) data.token = raw.token;
   data.questions = sanitizeQuestions(raw.questions);
@@ -1077,8 +1079,8 @@ export function describePath(kind, path, ctx = {}) {
     }
     if (head === 'show_time') return H.showTime;
     if (head === 'token') return H.token;
-    if (head === 'cover' || head === 'thanks_image') {
-      const image = head === 'cover' ? H.coverImage : H.thanksImage;
+    if (head === 'cover' || head === 'thanks_image' || head === 'preview_image') {
+      const image = { cover: H.coverImage, thanks_image: H.thanksImage, preview_image: H.previewImage }[head];
       return tail[0] === 'alt' ? trail(image, H.imageAlt) : image;
     }
   }
@@ -1131,7 +1133,7 @@ export function formatValue(kind, path, value, ctx = {}) {
   // Type and topic of a question are stored as keys: their labels show, as for the theme.
   if (kind === 'survey' && /^data\.questions#[^.]+\.type$/.test(path)) return QUESTION_TYPES.find(([v]) => v === value)?.[1] ?? value;
   if (kind === 'survey' && /^data\.questions#[^.]+\.role$/.test(path)) return QUESTION_ROLES.find(([v]) => v === value)?.[1] ?? value;
-  if (kind === 'survey' && (path === 'data.cover.path' || path === 'data.thanks_image.path')) return H.imageUploaded;
+  if (kind === 'survey' && /^data\.(cover|thanks_image|preview_image)\.path$/.test(path)) return H.imageUploaded;
   // Un conflitto su un elenco intero: i nomi delle righe, non gli oggetti.
   if (kind === 'survey' && path === 'data.questions' && Array.isArray(value)) return value.map((q) => q?.label || q?.id || '');
   if (kind === 'criteria' && path === 'data.criteria' && Array.isArray(value)) return value.map((c) => c?.label || c?.key || '');

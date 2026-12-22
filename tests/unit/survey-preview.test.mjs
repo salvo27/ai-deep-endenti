@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PREVIEW_HEIGHT, PREVIEW_WIDTH, drawPreview, layoutTitle, previewPath, wrapTitle } from '../../assets/js/survey-preview.js';
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, drawPreview, layoutTitle, previewCrop, previewPath, wrapTitle } from '../../assets/js/survey-preview.js';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
@@ -78,4 +78,11 @@ test('a colour that is not #rrggbb draws the default one, and without a 2D conte
   assert.equal(ctx.calls.fills[0], '#3b4bc8');
   assert.equal(drawPreview({ getContext: () => null }, 'Q', '#15803d'), false);
   assert.equal(drawPreview({}, 'Q', '#15803d'), false);
+});
+
+test('an image of one\'s own is cut in the middle to the shape of the preview, never stretched', () => {
+  assert.deepEqual(previewCrop(2400, 1260), { sx: 0, sy: 0, sw: 2400, sh: 1260 });
+  assert.deepEqual(previewCrop(1200, 630), { sx: 0, sy: 0, sw: 1200, sh: 630 });
+  assert.deepEqual(previewCrop(1000, 1000), { sx: 0, sy: 238, sw: 1000, sh: 525 }, 'square: top and bottom go');
+  assert.deepEqual(previewCrop(3000, 1000), { sx: 548, sy: 0, sw: 1905, sh: 1000 }, 'very wide: the sides go');
 });

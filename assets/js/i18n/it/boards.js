@@ -547,6 +547,7 @@ export const boards = {
     token: 'Link pubblico',
     coverImage: 'Immagine della schermata iniziale',
     thanksImage: 'Immagine del grazie',
+    previewImage: 'Immagine dell\'anteprima del link',
     imageAlt: 'descrizione',
     imageUploaded: 'immagine caricata',
     expensePeople: 'Persone',

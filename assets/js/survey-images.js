@@ -1,13 +1,54 @@
 import { api } from './lib/api.js';
+import { tx } from './i18n/index.js';
 import { resizeNoteImage } from './notes.js';
 import { canWrite, currentProjectId, readLocal, writeLocal } from './store.js';
-import { previewPath } from './survey-preview.js';
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, previewCrop, previewPath } from './survey-preview.js';
 
 // Immagine della schermata iniziale dei questionari: JPEG ridotto e ripulito nel browser come quelli delle note,
 // nello spazio pubblico «questionari-immagini», percorso <questionario>/<uuid>.jpg.
 
 export async function uploadSurveyCover(surveyId, file) {
   const blob = await resizeNoteImage(file);
+  const path = `${surveyId}/${crypto.randomUUID()}.jpg`;
+  await api.uploadSurveyImage(path, blob);
+  urls.set(path, Promise.resolve(URL.createObjectURL(blob)));
+  return path;
+}
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_BYTES = 900 * 1024;
+
+// Immagine propria dell'anteprima: tagliata al centro a 1200 × 630 e ricodificata in JPEG, senza i metadati dell'originale.
+async function cropPreviewImage(source) {
+  const texts = tx.notes.images;
+  if (!source || !/^image\//.test(source.type || '')) throw new Error(texts.chooseImage);
+  if (source.size > MAX_FILE_BYTES) throw new Error(texts.tooLarge);
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(source);
+  } catch {
+    throw new Error(texts.unsupported);
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = PREVIEW_WIDTH;
+    canvas.height = PREVIEW_HEIGHT;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error(texts.cannotProcess);
+    const { sx, sy, sw, sh } = previewCrop(bitmap.width, bitmap.height);
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (blob && blob.size <= MAX_BYTES) return blob;
+    }
+  } finally {
+    bitmap.close?.();
+  }
+  throw new Error(texts.cannotReduce);
+}
+
+export async function uploadSurveyPreviewImage(surveyId, file) {
+  const blob = await cropPreviewImage(file);
   const path = `${surveyId}/${crypto.randomUUID()}.jpg`;
   await api.uploadSurveyImage(path, blob);
   urls.set(path, Promise.resolve(URL.createObjectURL(blob)));
