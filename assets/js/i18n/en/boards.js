@@ -535,6 +535,8 @@ export const boards = {
     coverImage: 'Start screen image',
     thanksImage: 'Thank-you image',
     previewImage: 'Link preview image',
+    previewTitle: 'Title in the link message',
+    previewText: 'Text in the link message',
     imageAlt: 'description',
     imageUploaded: 'image uploaded',
     expensePeople: 'People',

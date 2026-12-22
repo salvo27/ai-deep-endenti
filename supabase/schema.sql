@@ -758,6 +758,13 @@ begin
        end) then
       raise exception 'invalid_survey_image' using errcode = '22023';
     end if;
+    -- Parole proprie del messaggio con il link: testo non vuoto, al massimo 100 caratteri il titolo e 200 il testo.
+    if (new.data ? 'preview_title' and (jsonb_typeof(new.data -> 'preview_title') is distinct from 'string'
+          or btrim(new.data ->> 'preview_title') = '' or char_length(new.data ->> 'preview_title') > 100))
+       or (new.data ? 'preview_text' and (jsonb_typeof(new.data -> 'preview_text') is distinct from 'string'
+          or btrim(new.data ->> 'preview_text') = '' or char_length(new.data ->> 'preview_text') > 200)) then
+      raise exception 'invalid_survey_preview' using errcode = '22023';
+    end if;
     if new.data ? 'experiment_id' then
       if jsonb_typeof(new.data -> 'experiment_id') <> 'string'
          or (new.data ->> 'experiment_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
@@ -2935,8 +2942,8 @@ begin
 end
 $$;
 
--- Per il Worker del link condiviso: solo titolo e percorso dell'anteprima (quella propria, se c'è, o quella disegnata dal
--- sito), e solo per i questionari aperti.
+-- Per il Worker del link condiviso, solo per i questionari aperti: titolo (quello del messaggio, se c'è), testo del messaggio
+-- (null se manca: il Worker usa il suo) e percorso dell'anteprima (quella propria, se c'è, o quella disegnata dal sito).
 create or replace function public.public_survey_preview(p_token text)
 returns jsonb
 language plpgsql
@@ -2953,7 +2960,12 @@ begin
   elsif s.status is distinct from 'aperto' then
     return jsonb_build_object('status', 'chiuso');
   end if;
-  return jsonb_build_object('status', 'aperto', 'title', s.title, 'image', case
+  return jsonb_build_object('status', 'aperto',
+    'title', case when jsonb_typeof(s.data -> 'preview_title') = 'string' and btrim(s.data ->> 'preview_title') <> ''
+      then left(btrim(s.data ->> 'preview_title'), 100) else s.title end,
+    'text', case when jsonb_typeof(s.data -> 'preview_text') = 'string' and btrim(s.data ->> 'preview_text') <> ''
+      then to_jsonb(left(btrim(s.data ->> 'preview_text'), 200)) else 'null'::jsonb end,
+    'image', case
     when s.data -> 'preview_image' ->> 'path' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$'
       then s.data -> 'preview_image' ->> 'path'
     else public.survey_preview_path(s.id, s.title, s.data)

@@ -156,3 +156,16 @@ test('the page runs only its own redirect, sends no referrer and stays out of se
   assert.equal(meta(html, 'robots'), 'noindex, nofollow');
   assert.match(res.headers.get('cache-control'), /max-age=60/);
 });
+
+test('the text of the survey goes under the title; without it, or if malformed, the usual sentence', async () => {
+  const own = await (await get(`/s/${TOKEN}`, network({ survey: { status: 'aperto', title: 'Qual è la tua esperienza?', text: '  Visite & pazienti.  ', image: IMAGE } }))).text();
+  assert.equal(meta(own, 'og:title'), 'Qual è la tua esperienza?');
+  assert.equal(meta(own, 'og:description'), 'Visite &amp; pazienti.');
+  assert.equal(meta(own, 'description'), 'Visite &amp; pazienti.');
+  for (const value of [null, 42, '   ', 'x'.repeat(301), { a: 1 }]) {
+    const html = await (await get(`/s/${TOKEN}`, network({ survey: { status: 'aperto', title: 'Turni', text: value, image: IMAGE } }))).text();
+    assert.equal(text(meta(html, 'og:description')), text(meta(Q_HTML, 'og:description')), JSON.stringify(value));
+    assert.equal(meta(html, 'og:title'), 'Turni', 'a bad text does not cost the title');
+    assert.equal(meta(html, 'og:image'), STORAGE + IMAGE, 'nor the image');
+  }
+});

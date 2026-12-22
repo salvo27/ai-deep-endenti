@@ -17,6 +17,7 @@ export const serverErrors = {
   invalid_survey_settings: 'Invalid survey settings.',
   invalid_survey_appearance: 'Invalid survey appearance.',
   invalid_survey_image: 'Invalid survey image.',
+  invalid_survey_preview: 'Invalid title or text of the link message.',
   invalid_experiment: 'The linked experiment is not valid.',
   experiment_not_in_idea: 'The linked experiment must belong to the same idea.',
   invalid_expense_group: 'Invalid expense group.',

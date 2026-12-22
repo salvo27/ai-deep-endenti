@@ -21,6 +21,7 @@ export const serverErrors = {
   invalid_survey_settings: 'Impostazioni del questionario non valide.',
   invalid_survey_appearance: 'Aspetto del questionario non valido.',
   invalid_survey_image: 'Immagine del questionario non valida.',
+  invalid_survey_preview: 'Titolo o testo del messaggio con il link non validi.',
   invalid_experiment: 'L\'esperimento collegato non è valido.',
   experiment_not_in_idea: 'L\'esperimento collegato deve essere della stessa idea.',
   // Spese condivise.

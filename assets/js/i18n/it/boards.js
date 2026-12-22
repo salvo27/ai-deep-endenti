@@ -548,6 +548,8 @@ export const boards = {
     coverImage: 'Immagine della schermata iniziale',
     thanksImage: 'Immagine del grazie',
     previewImage: 'Immagine dell\'anteprima del link',
+    previewTitle: 'Titolo nel messaggio con il link',
+    previewText: 'Testo nel messaggio con il link',
     imageAlt: 'descrizione',
     imageUploaded: 'immagine caricata',
     expensePeople: 'Persone',

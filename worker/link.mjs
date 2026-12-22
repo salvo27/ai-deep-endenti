@@ -1,6 +1,6 @@
 // Worker del link condiviso dei questionari, https://<worker>/s/<codice>: le app di messaggi non eseguono JavaScript e il
-// codice dopo # della pagina pubblica non arriva a nessun server, quindi l'anteprima con titolo e immagine la scrive questo
-// Worker. Chiede al database solo titolo e immagine (public_survey_preview, solo questionari aperti) e poi apre la pagina.
+// codice dopo # della pagina pubblica non arriva a nessun server, quindi l'anteprima con titolo, testo e immagine la scrive
+// questo Worker. Li chiede al database (public_survey_preview, solo questionari aperti) e poi apre la pagina.
 // The token reaches only this Worker and Supabase; the survey page still gets it after #, as before.
 import { CONFIG } from '../assets/js/config.js';
 
@@ -8,6 +8,7 @@ const TOKEN_RE = /^\/s\/([A-Za-z0-9_-]{22})$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const IMAGE_RE = new RegExp(`^${UUID}/${UUID}\\.jpg$`);
 const MAX_TITLE = 300;
+const MAX_TEXT = 300;
 const TIMEOUT_MS = 4000;
 
 // The same words as q.html, which tests/unit/link-worker.test.mjs keeps in step.
@@ -34,7 +35,9 @@ function previewOf(data) {
   const title = typeof data.title === 'string' ? data.title.trim() : '';
   if (!title || title.length > MAX_TITLE) return null;
   if (typeof data.image !== 'string' || !IMAGE_RE.test(data.image)) return null;
-  return { title, image: data.image };
+  // Un testo malformato vale come nessun testo, senza togliere titolo e immagine.
+  const text = typeof data.text === 'string' ? data.text.trim() : '';
+  return { title, image: data.image, text: text && text.length <= MAX_TEXT ? text : null };
 }
 
 async function loadPreview(token, fetch) {
@@ -49,7 +52,7 @@ async function loadPreview(token, fetch) {
     const preview = previewOf(await res.json());
     if (!preview) return null;
     const image = await fetch(storageUrl(preview.image), { method: 'HEAD', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    return { title: preview.title, image: image.ok ? storageUrl(preview.image) : defaultImage() };
+    return { title: preview.title, text: preview.text, image: image.ok ? storageUrl(preview.image) : defaultImage() };
   } catch {
     return null;
   }
@@ -59,6 +62,7 @@ function page(token, preview) {
   const title = escape(preview?.title ?? SITE_NAME);
   const image = escape(preview?.image ?? defaultImage());
   const target = escape(`${CONFIG.surveyPageUrl}#${token}`);
+  const description = escape(preview?.text ?? DESCRIPTION);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -66,11 +70,11 @@ function page(token, preview) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>${title}</title>
-<meta name="description" content="${escape(DESCRIPTION)}">
+<meta name="description" content="${description}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${escape(SITE_NAME)}">
 <meta property="og:title" content="${title}">
-<meta property="og:description" content="${escape(DESCRIPTION)}">
+<meta property="og:description" content="${description}">
 <meta property="og:image" content="${image}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">

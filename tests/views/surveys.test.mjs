@@ -663,6 +663,34 @@ test('the link preview can be an image of one\'s own: cut in the middle to 1200 
   }
 });
 
+test('the link message can have words of its own: saved from Aspetto, shown in Condividi, left out when emptied', async () => {
+  await visit(`#/questionario/${S.open}/aspetto`);
+  const title = byText(outlet, 'label.field', 'Titolo nel messaggio').querySelector('input');
+  const words = byText(outlet, 'label.field', 'Testo nel messaggio').querySelector('input');
+  assert.equal(title.getAttribute('placeholder'), 'Turni in corsia', 'senza titolo proprio vale quello del questionario');
+  typeInto(title, '  Com\'è il tuo turno?  ');
+  typeInto(words, 'Orari, cambi e pause.');
+  byText(outlet, '.save-bar button', 'Salva').click();
+  await flush(5);
+  assert.equal(saves[0].snapshot.data.preview_title, 'Com\'è il tuo turno?');
+  assert.equal(saves[0].snapshot.data.preview_text, 'Orari, cambi e pause.');
+  assert.equal(saves[0].snapshot.title, 'Turni in corsia', 'il titolo del questionario non cambia');
+
+  drawableCanvas();
+  api.surveyImageExists = async () => true;
+  await visit(`#/questionario/${S.open}/condividi`);
+  await flush(5);
+  assert.match(text(outlet.querySelector('.sv-preview-text')), /Com'è il tuo turno\?.*Orari, cambi e pause\..*questionari\.fantropico-worker\.workers\.dev/);
+
+  await visit(`#/questionario/${S.open}/aspetto`);
+  typeInto(byText(outlet, 'label.field', 'Titolo nel messaggio').querySelector('input'), '   ');
+  typeInto(byText(outlet, 'label.field', 'Testo nel messaggio').querySelector('input'), '');
+  byText(outlet, '.save-bar button', 'Salva').click();
+  await flush(5);
+  assert.equal('preview_title' in saves.at(-1).snapshot.data, false);
+  assert.equal('preview_text' in saves.at(-1).snapshot.data, false);
+});
+
 test('sharing: with an image of its own the link shows it, and nothing is drawn or uploaded', async () => {
   drawableCanvas();
   const own = `${S.open}/cccccccc-0000-4000-8000-000000000003.jpg`;

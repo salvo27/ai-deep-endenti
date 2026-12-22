@@ -71,7 +71,13 @@ function previewCard(item, { writable }) {
       'figure',
       { class: 'sv-preview' },
       image,
-      h('figcaption', { class: 'sv-preview-text' }, h('strong', null, item.title), h('span', { class: 'muted small' }, new URL(CONFIG.surveyLinkUrl).host)),
+      h(
+        'figcaption',
+        { class: 'sv-preview-text' },
+        h('strong', null, item.data.preview_title || item.title),
+        item.data.preview_text ? h('span', { class: 'small' }, item.data.preview_text) : null,
+        h('span', { class: 'muted small' }, new URL(CONFIG.surveyLinkUrl).host),
+      ),
     ),
     h('p', { class: 'muted small' }, own ? t.share.previewOwnHelp : t.share.previewHelp),
   );

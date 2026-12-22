@@ -444,6 +444,8 @@ describe('storico in inglese', () => {
     ['survey', 'data.thanks_image.alt', 'Thank-you image › description'],
     ['survey', 'data.preview_image.path', 'Link preview image'],
     ['survey', 'data.preview_image.alt', 'Link preview image › description'],
+    ['survey', 'data.preview_title', 'Title in the link message'],
+    ['survey', 'data.preview_text', 'Text in the link message'],
     ['survey', 'data.layout', 'Layout'],
     ['expensegroup', 'data.people#p1.name', 'People'],
     ['expense', 'data.group', 'Group'],

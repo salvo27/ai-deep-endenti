@@ -3,9 +3,10 @@
 -- and colour (survey_preview_path, the same computation as assets/js/survey-preview.js); the Worker of the share link asks
 -- public_survey_preview for the title and that path, only for open surveys. The current preview is never an orphan.
 -- A survey can have its own preview image instead (data.preview_image, uploaded like the cover): then that one is used.
+-- It can also have its own words for the message (data.preview_title up to 100 characters, data.preview_text up to 200).
 --   P "Alfa": a admin, c advisor; Q "Beta": d admin
 begin;
-select plan(25);
+select plan(34);
 
 create schema lp;
 grant usage on schema lp to anon, authenticated, service_role;
@@ -77,7 +78,7 @@ insert into lp.ids (name, id) select 'draft', r.id from public.create_item(lp.id
 select tests.anon();
 select is(
   public.public_survey_preview('TokenAnteprimaAperto01'),
-  jsonb_build_object('status', 'aperto', 'title', 'Turni in reparto', 'image', lp.preview('open', 'Turni in reparto', '{"appearance":{"accent":"#15803d"}}')),
+  jsonb_build_object('status', 'aperto', 'title', 'Turni in reparto', 'text', null, 'image', lp.preview('open', 'Turni in reparto', '{"appearance":{"accent":"#15803d"}}')),
   'an open survey gives its title and the path of its preview, nothing else'
 );
 select is(public.public_survey_preview('TokenAnteprimaBozza001'), '{"status":"chiuso"}'::jsonb, 'a draft gives neither title nor image');
@@ -144,9 +145,10 @@ select is(
 );
 select is(
   (select array_agg(k order by k) from jsonb_object_keys(public.public_survey_preview('TokenAnteprimaAperto01')) k),
-  array['image', 'status', 'title'],
+  array['image', 'status', 'text', 'title'],
   'and still nothing else'
 );
+select is(public.public_survey_preview('TokenAnteprimaAperto01') -> 'text', 'null'::jsonb, 'without words of its own there is no text: the Worker writes its own');
 select tests.logout();
 insert into storage.objects (bucket_id, name) values ('questionari-immagini', lp.id('open') || '/cccccccc-0000-4000-8000-000000000003.jpg');
 select tests.login('a');
@@ -161,6 +163,39 @@ select is(
   false,
   'the survey page does not get it: only the link needs it'
 );
+
+-- =========================================================================
+-- Words of its own for the message
+-- =========================================================================
+
+select tests.login('a');
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', %L, %L)$q$, lp.id('P'), jsonb_build_object('preview_title', repeat('x', 101)), lp.id('idea')),
+  '22023', 'invalid_survey_preview', 'a title for the message of at most 100 characters'
+);
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', %L, %L)$q$, lp.id('P'), jsonb_build_object('preview_text', repeat('x', 201)), lp.id('idea')),
+  '22023', 'invalid_survey_preview', 'a text of at most 200 characters'
+);
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', '{"preview_title":{"x":1}}', %L)$q$, lp.id('P'), lp.id('idea')),
+  '22023', 'invalid_survey_preview', 'and only as text'
+);
+select throws_ok(
+  format($q$select public.create_item(%L, 'survey', 'Q', 'bozza', '{"preview_text":"   "}', %L)$q$, lp.id('P'), lp.id('idea')),
+  '22023', 'invalid_survey_preview', 'never empty: without words the key is left out'
+);
+select is(
+  (public.save_item(lp.id('open'), (select version from public.items where id = lp.id('open')), 'Turni in reparto', 'aperto',
+    (select data from public.items where id = lp.id('open')) || '{"preview_title":"Com''è il tuo turno?","preview_text":"Orari, cambi e pause."}',
+    lp.id('idea'))) ->> 'status',
+  'ok',
+  'whoever edits the survey gives the message its own words'
+);
+select tests.anon();
+select is(public.public_survey_preview('TokenAnteprimaAperto01') ->> 'title', 'Com''è il tuo turno?', 'the message shows its own title instead of the survey title');
+select is(public.public_survey_preview('TokenAnteprimaAperto01') ->> 'text', 'Orari, cambi e pause.', 'and its own text');
+select is(public.public_survey('TokenAnteprimaAperto01') ->> 'title', 'Turni in reparto', 'the survey page keeps the survey title');
 
 -- =========================================================================
 -- Who uploads a preview

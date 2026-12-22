@@ -218,6 +218,8 @@ describe('parti dello storico senza un campo proprio', () => {
     ['survey', 'data.thanks_image.alt', 'Immagine del grazie › descrizione'],
     ['survey', 'data.preview_image.path', 'Immagine dell\'anteprima del link'],
     ['survey', 'data.preview_image.alt', 'Immagine dell\'anteprima del link › descrizione'],
+    ['survey', 'data.preview_title', 'Titolo nel messaggio con il link'],
+    ['survey', 'data.preview_text', 'Testo nel messaggio con il link'],
     ['survey', 'data.questions', 'Domande'],
     ['survey', 'data.questions.#order', 'Domande › ordine'],
     ['criteria', 'data.criteria', 'Criteri'],

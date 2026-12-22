@@ -689,6 +689,24 @@ export function settingsPanel(item, { writable, onSaved }) {
   const swatches = h('div', { class: 'sv-swatches', role: 'radiogroup', 'aria-label': texts.swatches });
   const coverPicker = imagePicker({ item, data, session, key: 'cover', empty: texts.coverEmpty, placeholder: texts.coverPlaceholder });
   const thanksPicker = imagePicker({ item, data, session, key: 'thanks_image', empty: texts.thanksEmpty, placeholder: texts.thanksPlaceholder });
+  // Parole proprie del messaggio con il link: un campo vuoto toglie la voce, così vale quella predefinita.
+  const linkWord = (key, label, max, placeholder, help) =>
+    field(
+      label,
+      h('input', {
+        class: 'input',
+        type: 'text',
+        maxlength: max,
+        value: data[key] || '',
+        placeholder,
+        onInput: (e) => {
+          if (e.target.value.trim()) data[key] = e.target.value;
+          else delete data[key];
+          session.changed();
+        },
+      }),
+      { wide: true, help },
+    );
   const linkPicker = imagePicker({ item, data, session, key: 'preview_image', empty: texts.linkImageEmpty, placeholder: texts.linkImagePlaceholder, upload: uploadSurveyPreviewImage });
 
   const renderSwatches = () =>
@@ -829,6 +847,12 @@ export function settingsPanel(item, { writable, onSaved }) {
       'section',
       { class: 'card stack' },
       h('h2', null, texts.linkImageTitle),
+      h(
+        'div',
+        { class: 'form-grid' },
+        linkWord('preview_title', texts.linkTitleLabel, SURVEY_LIMITS.previewTitle, working.title, texts.linkTitleHelp),
+        linkWord('preview_text', texts.linkTextLabel, SURVEY_LIMITS.previewText, texts.linkTextPlaceholder, texts.linkTextHelp),
+      ),
       h('p', { class: 'sv-reason' }, texts.linkImageHelp),
       linkPicker,
     ),

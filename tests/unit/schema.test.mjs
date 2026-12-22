@@ -238,6 +238,18 @@ test('the survey cover is only a JPEG of the survey images space and a one-line 
   assert.deepEqual(own({ path, alt: ' Invito ', url: 'https://altro.example/x.jpg' }), { path, alt: 'Invito' }, 'immagine propria dell\'anteprima del link');
   for (const bad of [null, 'x.jpg', { path: 'https://altro.example/x.jpg' }, { path: `${path}?x=1` }]) assert.equal(own(bad), undefined, JSON.stringify(bad));
   assert.equal(formatValue('survey', 'data.preview_image.path', path), 'immagine caricata');
+  const words = (data) => sanitizeSnapshot('survey', { data }).data;
+  assert.deepEqual(
+    [words({ preview_title: '  Com\'è il tuo\n turno? ', preview_text: ' Orari, cambi e pause. ' })].map((d) => [d.preview_title, d.preview_text])[0],
+    ['Com\'è il tuo turno?', 'Orari, cambi e pause.'],
+    'parole proprie del messaggio con il link, su una riga',
+  );
+  assert.equal(words({ preview_title: 'x'.repeat(150) }).preview_title.length, 100);
+  assert.equal(words({ preview_text: 'x'.repeat(300) }).preview_text.length, 200);
+  for (const bad of [null, 42, '   ', { x: 1 }]) {
+    assert.equal('preview_title' in words({ preview_title: bad }), false, JSON.stringify(bad));
+    assert.equal('preview_text' in words({ preview_text: bad }), false, JSON.stringify(bad));
+  }
   const question = (over) => sanitizeSnapshot('survey', { data: { questions: [{ id: 'q', type: 'scelta', label: 'Con cosa?', options: [{ id: 'a', label: 'Word' }], ...over }] } }).data.questions[0];
   const renamed = question({ allow_other: true, other_label: ' Un software o un\'app ', other_placeholder: 'Quale?\nScrivi il nome' });
   assert.deepEqual([renamed.other_label, renamed.other_placeholder], ['Un software o un\'app', 'Quale? Scrivi il nome']);
